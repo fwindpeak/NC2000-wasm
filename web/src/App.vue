@@ -206,7 +206,7 @@ async function restartWithNewRom() {
   console.log("wqxsim 已发送新ROM切换指令。");
 }
 
-// 加载自定义上传的 ROM
+// 加载自定义上传的 ROM（支持 NC2000/NC3000/NC1020/NC1020TW/PC1000）
 async function handleCustomRomLoad(payload: CustomRomPayload) {
   if (!wasmInstance.value) {
     romStatusText.value = 'WASM模块尚未加载完成，请稍后再试';
@@ -214,30 +214,45 @@ async function handleCustomRomLoad(payload: CustomRomPayload) {
   }
 
   try {
-    romStatusText.value = `正在写入自定义 ROM: ${payload.name}...`;
+    const modelLabel = payload.model.toUpperCase();
+    romStatusText.value = `正在写入自定义 ${modelLabel} ROM: ${payload.name}...`;
     const FS = wasmInstance.value.FS;
-    const romKey = `custom_${Date.now()}`;
+    const romKey = `custom_${payload.model}_${Date.now()}`;
     const vfsBase = `/roms/${romKey}`;
-
-    const [norBuf, nandBuf, nand0Buf] = await Promise.all([
-      payload.nor.arrayBuffer(),
-      payload.nand.arrayBuffer(),
-      payload.nand0.arrayBuffer(),
-    ]);
+    const files: Array<{ url: string; vfsPath: string }> = [];
 
     FS.mkdirTree('/roms');
+    const norBuf = await payload.nor.arrayBuffer();
     FS.writeFile(`${vfsBase}.nor`, new Uint8Array(norBuf));
-    FS.writeFile(`${vfsBase}.nand`, new Uint8Array(nandBuf));
-    FS.writeFile(`${vfsBase}.nand0`, new Uint8Array(nand0Buf));
+    files.push({ url: '', vfsPath: `${vfsBase}.nor` });
 
-    romConfigs[romKey] = {
-      name: `[自定义] ${payload.name}`,
-      args: ['--nc2000', '--rom', `roms/${romKey}`],
-      files: [
+    if (payload.model === 'nc2000' || payload.model === 'nc3000') {
+      if (!payload.nand || !payload.nand0) {
+        throw new Error(`${modelLabel} 需要同时提供 .nor、.nand、.nand0 文件`);
+      }
+      const [nandBuf, nand0Buf] = await Promise.all([
+        payload.nand.arrayBuffer(),
+        payload.nand0.arrayBuffer(),
+      ]);
+      FS.writeFile(`${vfsBase}.nand`, new Uint8Array(nandBuf));
+      FS.writeFile(`${vfsBase}.nand0`, new Uint8Array(nand0Buf));
+      files.push(
         { url: '', vfsPath: `${vfsBase}.nand` },
         { url: '', vfsPath: `${vfsBase}.nand0` },
-        { url: '', vfsPath: `${vfsBase}.nor` },
-      ],
+      );
+    } else {
+      if (!payload.rom) {
+        throw new Error(`${modelLabel} 需要同时提供 .nor 和 .rom 文件`);
+      }
+      const romBuf = await payload.rom.arrayBuffer();
+      FS.writeFile(`${vfsBase}.rom`, new Uint8Array(romBuf));
+      files.push({ url: '', vfsPath: `${vfsBase}.rom` });
+    }
+
+    romConfigs[romKey] = {
+      name: `[${modelLabel}] ${payload.name}`,
+      args: [`--${payload.model}`, '--rom', `roms/${romKey}`],
+      files,
     };
 
     currentRom.value = romKey;
@@ -255,7 +270,12 @@ function handleGlobalDrop(event: DragEvent) {
 
   const hasRomFile = Array.from(files).some((file) => {
     const lower = file.name.toLowerCase();
-    return lower.endsWith('.nor') || lower.endsWith('.nand') || lower.endsWith('.nand0');
+    return (
+      lower.endsWith('.nor') ||
+      lower.endsWith('.nand') ||
+      lower.endsWith('.nand0') ||
+      lower.endsWith('.rom')
+    );
   });
 
   if (hasRomFile) {

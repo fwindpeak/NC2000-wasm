@@ -1,5 +1,19 @@
 <template>
   <div class="rom-uploader">
+    <div class="model-selector">
+      <label class="meta-label" for="custom-rom-model">目标机型:</label>
+      <select
+        id="custom-rom-model"
+        v-model="selectedModel"
+        class="model-select"
+        :disabled="isLoading"
+      >
+        <option v-for="item in modelOptions" :key="item.value" :value="item.value">
+          {{ item.label }}
+        </option>
+      </select>
+    </div>
+
     <div
       class="drop-zone"
       :class="{ 'is-dragging': isDragging, 'is-ready': isReady }"
@@ -13,7 +27,7 @@
         ref="fileInputRef"
         type="file"
         multiple
-        accept=".nor,.nand,.nand0"
+        :accept="acceptExtensions"
         style="display: none;"
         @change="handleFileInputChange"
       >
@@ -22,13 +36,13 @@
         {{ isDragging ? '松开鼠标添加 ROM 文件' : '拖拽 ROM 文件到此处，或点击选择' }}
       </div>
       <div class="drop-hint">
-        支持一次拖入或分次补齐 .nor / .nand / .nand0 三个文件
+        支持一次拖入或分次补齐 {{ requiredExtText }} 共 {{ activeSlotDefs.length }} 个文件
       </div>
     </div>
 
     <div class="file-slots">
       <div
-        v-for="slot in slotDefs"
+        v-for="slot in activeSlotDefs"
         :key="slot.ext"
         class="file-slot"
         :class="{ filled: Boolean(selectedFiles[slot.key]) }"
@@ -60,7 +74,7 @@
         v-model="romName"
         type="text"
         class="meta-input"
-        placeholder="例如：自定义 NC2000"
+        :placeholder="`例如：自定义 ${selectedModel.toUpperCase()}`"
       >
     </div>
 
@@ -91,16 +105,20 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
+
+export type RomModel = 'nc2000' | 'nc3000' | 'nc1020' | 'nc1020tw' | 'pc1000';
 
 export interface CustomRomPayload {
   name: string;
+  model: RomModel;
   nor: File;
-  nand: File;
-  nand0: File;
+  nand?: File;
+  nand0?: File;
+  rom?: File;
 }
 
-type RomSlotKey = 'nor' | 'nand' | 'nand0';
+type RomSlotKey = 'nor' | 'nand' | 'nand0' | 'rom';
 
 const props = defineProps<{
   wasmReady: boolean;
@@ -110,12 +128,22 @@ const emit = defineEmits<{
   (e: 'load-rom', payload: CustomRomPayload): void;
 }>();
 
-const slotDefs: Array<{ key: RomSlotKey; ext: string }> = [
-  { key: 'nor', ext: 'nor' },
-  { key: 'nand', ext: 'nand' },
-  { key: 'nand0', ext: 'nand0' },
+const modelOptions: Array<{ value: RomModel; label: string; slots: RomSlotKey[] }> = [
+  { value: 'nc2000', label: 'NC2000 / NC2600 (.nor/.nand/.nand0)', slots: ['nor', 'nand', 'nand0'] },
+  { value: 'nc3000', label: 'NC3000 (.nor/.nand/.nand0)', slots: ['nor', 'nand', 'nand0'] },
+  { value: 'nc1020', label: 'NC1020 (.nor/.rom)', slots: ['nor', 'rom'] },
+  { value: 'nc1020tw', label: '哈电族 NC1020 TW (.nor/.rom)', slots: ['nor', 'rom'] },
+  { value: 'pc1000', label: 'PC1000 (.nor/.rom)', slots: ['nor', 'rom'] },
 ];
 
+const allSlotDefs: Record<RomSlotKey, { key: RomSlotKey; ext: string }> = {
+  nor: { key: 'nor', ext: 'nor' },
+  nand: { key: 'nand', ext: 'nand' },
+  nand0: { key: 'nand0', ext: 'nand0' },
+  rom: { key: 'rom', ext: 'rom' },
+};
+
+const selectedModel = ref<RomModel>('nc2000');
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const isDragging = ref(false);
 const isLoading = ref(false);
@@ -128,21 +156,46 @@ const selectedFiles = ref<Record<RomSlotKey, File | null>>({
   nor: null,
   nand: null,
   nand0: null,
+  rom: null,
 });
 
+const activeSlotKeys = computed<RomSlotKey[]>(() => {
+  const found = modelOptions.find((m) => m.value === selectedModel.value);
+  return found ? found.slots : ['nor', 'nand', 'nand0'];
+});
+
+const activeSlotDefs = computed(() => activeSlotKeys.value.map((key) => allSlotDefs[key]));
+
+const acceptExtensions = computed(() =>
+  activeSlotDefs.value.map((s) => `.${s.ext}`).join(',')
+);
+
+const requiredExtText = computed(() =>
+  activeSlotDefs.value.map((s) => `.${s.ext}`).join(' / ')
+);
+
 const hasAnyFile = computed(() =>
-  Boolean(selectedFiles.value.nor || selectedFiles.value.nand || selectedFiles.value.nand0)
+  activeSlotKeys.value.some((key) => Boolean(selectedFiles.value[key]))
 );
 
 const isReady = computed(() =>
-  Boolean(selectedFiles.value.nor && selectedFiles.value.nand && selectedFiles.value.nand0)
+  activeSlotKeys.value.every((key) => Boolean(selectedFiles.value[key]))
 );
+
+watch(selectedModel, () => {
+  if (!hasAnyFile.value) {
+    feedbackMessage.value = '';
+    return;
+  }
+  updateStatusFeedback();
+});
 
 function getFileSlotKey(fileName: string): RomSlotKey | null {
   const lower = fileName.toLowerCase();
   if (lower.endsWith('.nand0')) return 'nand0';
   if (lower.endsWith('.nand')) return 'nand';
   if (lower.endsWith('.nor')) return 'nor';
+  if (lower.endsWith('.rom')) return 'rom';
   return null;
 }
 
@@ -151,12 +204,32 @@ function getBaseName(fileName: string): string {
   return idx > 0 ? fileName.slice(0, idx) : fileName;
 }
 
+function maybeInferModel(files: File[]) {
+  const lowerNames = files.map((f) => f.name.toLowerCase());
+  const hasRom = lowerNames.some((n) => n.endsWith('.rom'));
+  const hasNand = lowerNames.some((n) => n.endsWith('.nand') || n.endsWith('.nand0'));
+  const joined = lowerNames.join(' ');
+
+  if (hasRom && !hasNand) {
+    if (joined.includes('pc1000')) {
+      selectedModel.value = 'pc1000';
+    } else if (joined.includes('1020tw')) {
+      selectedModel.value = 'nc1020tw';
+    } else if (selectedModel.value === 'nc2000' || selectedModel.value === 'nc3000') {
+      selectedModel.value = 'nc1020';
+    }
+  } else if (hasNand && !hasRom) {
+    if (joined.includes('3000') || joined.includes('nc3k')) {
+      selectedModel.value = 'nc3000';
+    } else if (selectedModel.value !== 'nc2000' && selectedModel.value !== 'nc3000') {
+      selectedModel.value = 'nc2000';
+    }
+  }
+}
+
 function inferRomName() {
-  const candidates = [
-    selectedFiles.value.nand?.name,
-    selectedFiles.value.nor?.name,
-    selectedFiles.value.nand0?.name,
-  ]
+  const candidates = activeSlotKeys.value
+    .map((key) => selectedFiles.value[key]?.name)
     .filter((n): n is string => Boolean(n))
     .map(getBaseName);
 
@@ -176,16 +249,34 @@ function inferRomName() {
   romName.value = prefix.length >= 2 ? prefix : (candidates[0] || 'custom');
 }
 
+function updateStatusFeedback(ignored: string[] = []) {
+  if (ignored.length > 0) {
+    feedbackType.value = 'error';
+    feedbackMessage.value = `已忽略不支持的文件: ${ignored.join(', ')}（当前机型支持 ${requiredExtText.value}）`;
+  } else if (isReady.value) {
+    feedbackType.value = 'success';
+    feedbackMessage.value = `${activeSlotDefs.value.length} 个 ROM 文件已就绪，点击下方按钮即可加载`;
+  } else {
+    const missing = activeSlotDefs.value
+      .filter((s) => !selectedFiles.value[s.key])
+      .map((s) => `.${s.ext}`);
+    feedbackType.value = 'info';
+    feedbackMessage.value = `还缺少 ${missing.join('、')} 文件，可继续拖入补充`;
+  }
+}
+
 function processFiles(fileList: FileList | File[]) {
   const files = Array.from(fileList);
   if (files.length === 0) return;
+
+  maybeInferModel(files);
 
   const ignored: string[] = [];
   let acceptedCount = 0;
 
   for (const file of files) {
     const slotKey = getFileSlotKey(file.name);
-    if (!slotKey) {
+    if (!slotKey || !activeSlotKeys.value.includes(slotKey)) {
       ignored.push(file.name);
       continue;
     }
@@ -197,19 +288,7 @@ function processFiles(fileList: FileList | File[]) {
     inferRomName();
   }
 
-  if (ignored.length > 0) {
-    feedbackType.value = 'error';
-    feedbackMessage.value = `已忽略不支持的文件: ${ignored.join(', ')}（仅支持 .nor / .nand / .nand0）`;
-  } else if (isReady.value) {
-    feedbackType.value = 'success';
-    feedbackMessage.value = '3 个 ROM 文件已就绪，点击下方按钮即可加载';
-  } else {
-    const missing = slotDefs
-      .filter((s) => !selectedFiles.value[s.key])
-      .map((s) => `.${s.ext}`);
-    feedbackType.value = 'info';
-    feedbackMessage.value = `还缺少 ${missing.join('、')} 文件，可继续拖入补充`;
-  }
+  updateStatusFeedback(ignored);
 }
 
 function triggerFileSelect() {
@@ -255,16 +334,12 @@ function clearSlot(key: RomSlotKey) {
     romName.value = '';
     feedbackMessage.value = '';
   } else {
-    const missing = slotDefs
-      .filter((s) => !selectedFiles.value[s.key])
-      .map((s) => `.${s.ext}`);
-    feedbackType.value = 'info';
-    feedbackMessage.value = `还缺少 ${missing.join('、')} 文件`;
+    updateStatusFeedback();
   }
 }
 
 function resetAll() {
-  selectedFiles.value = { nor: null, nand: null, nand0: null };
+  selectedFiles.value = { nor: null, nand: null, nand0: null, rom: null };
   romName.value = '';
   feedbackMessage.value = '';
 }
@@ -279,19 +354,25 @@ function formatSize(bytes: number): string {
 
 function handleLoadRom() {
   if (!isReady.value || !props.wasmReady) return;
-  const { nor, nand, nand0 } = selectedFiles.value;
-  if (!nor || !nand || !nand0) return;
+  const { nor, nand, nand0, rom } = selectedFiles.value;
+  if (!nor) return;
 
-  const finalName = romName.value.trim() || getBaseName(nand.name) || '自定义 ROM';
+  const model = selectedModel.value;
+  const needsNand = model === 'nc2000' || model === 'nc3000';
+  if (needsNand && (!nand || !nand0)) return;
+  if (!needsNand && !rom) return;
+
+  const fallbackName = getBaseName((needsNand ? nand : rom)?.name || nor.name);
+  const finalName = romName.value.trim() || fallbackName || '自定义 ROM';
   isLoading.value = true;
   feedbackType.value = 'info';
   feedbackMessage.value = '正在写入虚拟文件系统...';
 
   emit('load-rom', {
     name: finalName,
+    model,
     nor,
-    nand,
-    nand0,
+    ...(needsNand ? { nand: nand!, nand0: nand0! } : { rom: rom! }),
   });
 
   // 加载完成后由父组件更新状态，短暂恢复按钮
@@ -311,6 +392,28 @@ defineExpose({
   margin-top: 12px;
   padding-top: 12px;
   border-top: 1px dashed #ddd;
+}
+
+.model-selector {
+  margin-bottom: 10px;
+
+  .meta-label {
+    display: block;
+    font-size: 12px;
+    color: #555;
+    margin-bottom: 4px;
+  }
+
+  .model-select {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 8px;
+    font-size: 13px;
+    border: 1px solid #ccc;
+    border-radius: 4px;
+    background-color: #fff;
+    margin-bottom: 0;
+  }
 }
 
 .drop-zone {
