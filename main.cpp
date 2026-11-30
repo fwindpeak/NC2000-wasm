@@ -1,3 +1,6 @@
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 #include "comm.h"
 #include "nc2000.h"
 #include <SDL_events.h>
@@ -11,6 +14,7 @@
 #include "settings.h"
 #include "display.h"
 #include "console.h"
+#include "cmd.h"
 #include "lcdstripe/lcdpainter.h"
 #include "rtc.h"
 
@@ -26,19 +30,25 @@ MyLCDView*  lcdview;
 void init_resource() {
   //render_driver defaults to "opengl" on windows, empty on other platforms.
   //an empty value (e.g. --sdl-hint-render-driver "") means don't set the hint at all.
+#ifdef __EMSCRIPTEN__
+  SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");
+  SDL_SetHint(SDL_HINT_RENDER_VSYNC, "1");
+#else
   if(!render_driver.empty()) {
     if(debug_level>=1) printf("SDL_HINT_RENDER_DRIVER=%s\n", render_driver.c_str());
     SDL_SetHint(SDL_HINT_RENDER_DRIVER, render_driver.c_str());
   }
   int res1=SDL_SetThreadPriority(SDL_THREAD_PRIORITY_TIME_CRITICAL);
   if(debug_level>=1) printf("SDL_SetThreadPriority returned %d\n", res1);
+#endif
 
   if(listen_port>0) init_udp_server(listen_port);
 
   lcd_effect_buffer = new unsigned char[SCREEN_HEIGHT*total_size* SCREEN_WIDTH*total_size * 4];
   memset(lcd_effect_buffer, 0, SCREEN_HEIGHT*total_size* SCREEN_WIDTH*total_size * 4);
 
-  if (SDL_Init(SDL_INIT_EVERYTHING) == -1) {
+  // if (SDL_Init(SDL_INIT_EVERYTHING) == -1) {
+  if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER | SDL_INIT_EVENTS) == -1) {
     std::cout << " Failed to initialize SDL : " << SDL_GetError() << std::endl;
     exit(-1);
   }
@@ -124,6 +134,10 @@ void main_loop() {
     }
 
     if(power_save) {
+      string msg = get_message();
+      if (!msg.empty()) {
+        handle_cmd(msg);
+      }
       delay_milliseconds(200);
     }
     if(! power_save){
@@ -230,8 +244,26 @@ void emu_entry(){
     main_loop();
 }
 
+#ifdef __EMSCRIPTEN__
+static void wasm_main_loop() {
+  do {
+    reload_pending = false;
+    emu_entry();
+  } while (reload_pending);
+}
+#endif
+
 int main(int argc, char* args[]) {
   process_args(argc, args);
+#ifdef __EMSCRIPTEN__
+  static bool resource_initialized = false;
+  if (!resource_initialized) {
+    init_resource();
+    resource_initialized = true;
+  }
+  emscripten_cancel_main_loop();
+  emscripten_set_main_loop(wasm_main_loop, 0, 1);
+#else
   init_resource();
 
   do {
@@ -242,6 +274,7 @@ int main(int argc, char* args[]) {
   SaveNC2kIfNeed(); // handle --auto-save-flash or --auto-save-all
 
   shutdown_audio(); //explictly shutdown audio to avoid bug on some platform. Other resources doesn't need this, since OS can always recollect them correctly.
+#endif
 
   return 0;
 }

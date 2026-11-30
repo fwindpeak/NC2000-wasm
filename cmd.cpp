@@ -1,4 +1,7 @@
 #include "comm.h"
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #include "nand.h"
 #include "nor.h"
@@ -770,3 +773,13 @@ void handle_cmd(string str){
 }
 
 
+#ifdef __EMSCRIPTEN__
+extern "C" {
+  	// 暴露到 js 的函数，用于发送 wqx 命令
+	EMSCRIPTEN_KEEPALIVE
+	void send_wqx_cmd(const char* cmd) {
+		push_message(cmd);
+	}
+
+}
+#endif

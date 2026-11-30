@@ -73,6 +73,7 @@ void handle_rom(){
 }
 void process_args(int argc, char *argv[])
 {
+	optind = 1;
 	int i, j, k;
 	int opt;
 	bool timer01_speed_fix_set=0;
