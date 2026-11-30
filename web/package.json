@@ -1,0 +1,27 @@
+{
+  "name": "nc2000-wasm-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "build:wasm": "cd .. && ./build.sh",
+    "build:all": "bun run build:wasm && bun run build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "less": "^4.4.2",
+    "pinia": "^2.2.2",
+    "vue": "^3.5.22"
+  },
+  "devDependencies": {
+    "@types/node": "^24.6.0",
+    "@vitejs/plugin-vue": "^6.0.1",
+    "@vue/tsconfig": "^0.8.1",
+    "typescript": "~5.9.3",
+    "vite": "7.1.12",
+    "vue-tsc": "^3.1.0"
+  },
+  "packageManager": "bun@1.4.2"
+}
