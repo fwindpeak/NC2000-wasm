@@ -1,228 +1,204 @@
-# NC2000/1020Emu
-Retro device wqx nc2000/nc2600/nc1020 emulator, which emulates a 6502 SoC and peripherals. The emulator runs firmware dumped from physical device.
+# NC2000-wasm
 
-Cross-platform, supports running on windows/linux/mac.
+在浏览器中运行文曲星 NC2000 / NC2600 / NC1020 模拟器（WebAssembly 版）。
 
-nc2000/nc2600 is a series of 6502-based portable computer:
-<img width="700" alt="image" src="https://github.com/wangyu-/NC2000/assets/4922024/e9d5bca8-2824-442b-9e22-b13e5e4a0eb6"> 
-<br>
-[image source](https://www.bilibili.com/video/BV1EW411C77i)
+本项目基于原版 SDL2 模拟器 [wangyu-/NC2000](https://github.com/wangyu-/NC2000)，使用 Emscripten 将核心 C++ 模拟器编译为 WebAssembly，并搭配 Vue 3 + TypeScript + Vite 前端实现开箱即用的网页端体验。
 
-The device has following hardware:
+🌐 **在线体验**：[https://fwindpeak.github.io/NC2000-wasm/](https://fwindpeak.github.io/NC2000-wasm/)
 
-* 5MHZ 6502 CPU, integrated inside SPDC1024 SoC    (implemented in `cpu.cpp` and `cpu.h`)
-* 512K x 8 Bit Nor Flash with Bus Flash interface, named SPR4096 (`nor.cpp` `nor.h`)
-* 32M x 8 Bit NAND Flash Memory, supplied by either Samsung or Toshiba (`nand.cpp` and `nand.h`)
-* 24K internal ram, 32K external ram, 4k addition ram built inside SPR4096  (`ram.cpp` and `ram.h`)
-* 00h~03Fh as special registers of SoC, also called IO Ports (`io.cpp` `io.h`)
-* memory mapping from 0000h~FFFFh controlled by `00h` as "bank switch", `0Ah[0:3]` as "BIOS bank switch", `0Ah[8]` as "ROM/RAM select", `0D[0:1]` as "volume select", `0D[2]` as "ramb select" (`mem.cpp` `mem.h`)
-* 160*80 LCD with SPLD803A as LCD driver (`display.cpp` and `display.h`)
-* SPDS104A DSP with speaker (`sound.cpp` and `sound.h` and `dsp` folder)
-* QWERT keyboard (`key.cpp` and `key.h`)
-* IrDA and Serial port (UART protocol) (`iv_uart.cpp` and `iv_uart.h`)
+---
 
-PCB layout:
+## 功能特性
 
-<img width="600" alt="image" src="https://github.com/user-attachments/assets/43768f20-fb8a-4ea3-a1d3-6bf1794c4a7a">
-<br>
-<br>
+- **开箱即用**：无需安装任何本地环境，打开浏览器即可体验文曲星经典系统与软件。
+- **多 ROM 切换与自定义上传**：
+  - 内置 **NC2000/2600 官方 3.5** 与 **NC2600C 非常 4.2（24MB 扩容）** 两套 ROM，支持热切换。
+  - 支持通过侧边栏选择或直接拖拽本地 `.nor`、`.nand`、`.nand0` 文件加载自定义 ROM。
+- **可视化文件传输（浏览器 ↔ 文曲星）**：
+  - 侧边栏内置**文曲星文件传输**面板，图形化封装了 `put`、`putx`、`get`、`create_folder`、`file_manager` 命令。
+  - **发送到文曲星 (`put` / `putx`)**：点击或拖拽本地文件即可直接传入文曲星当前目录；对 `.bin` 自动支持解密、对 `.txt` 自动支持添加文曲星文件头。
+  - **从文曲星导出 (`get`)**：输入文曲星当前目录中的文件名，自动完成导出并触发浏览器下载到本地。
+  - 内置 **VFS 虚拟文件系统管理器**，可直接浏览、上传、下载、重命名、移动、删除 Emscripten 内存文件系统中的文件，并一键发送到文曲星。
+- **物理键盘 + 屏幕虚拟键盘**：支持电脑键盘直接操作，也提供完整的文曲星虚拟键盘（适配移动端与触屏）。
+- **内置命令行与实时输出日志**：支持发送模拟器命令、历史记录回填（↑ / ↓ 方向键）、快捷指令与实时终端回显。
+- **自适应屏幕缩放**：支持手动缩放滑块与自适应窗口大小。
 
-The rest of Readme is going to be in Chinese, there are a few more english materials in [wiki](https://github.com/wangyu-/NC2000/wiki).
+---
 
-# Screenshots
-<img width="812" alt="image" src="https://github.com/user-attachments/assets/541a872a-c93b-438b-9c44-86c8df19c784" />
+## 使用指南
 
-<img width="405" alt="image" src="https://github.com/user-attachments/assets/8946b77e-9426-4a52-8a29-f0f7e988c189" />
+点击页面左上角的 **`☰`** 按钮即可打开侧边栏控制面板。
 
-<img width="405" alt="image" src="https://github.com/user-attachments/assets/13b3e1d3-822f-42a0-845d-19e1e366426f" />
+### 1. 键盘映射
 
-<img width="405" alt="image" src="https://github.com/user-attachments/assets/a0c4e8f3-09b6-4a2f-b8f2-1998a0172351" />
+常规字母、数字与方向键与电脑物理键盘一一对应，常用特殊键位映射如下（也可直接使用页面下方的虚拟键盘）：
 
-<img width="405" alt="image" src="https://github.com/user-attachments/assets/4ca56d3b-24ce-427c-9646-4f319dbfbe06" />
+| 文曲星按键 | 电脑快捷键 |
+| --- | --- |
+| 英汉 / 名片 / 计算 / 行程 / 测验 / 时间 / 网络 | `F5` ~ `F11` |
+| 开关机（ON/OFF） | `F12` |
+| 发音 / 报时 | `;` / `'` |
+| 求助 / 中英数 / 输入法 | `[` / `]` / `\` |
+| 红外 | `Alt` |
+| 跳出 | `ESC` |
+| 上翻页 / 下翻页 | `,` / `?` |
+| 复位 | `Ctrl + Shift + F12` |
+| 快进模式切换 | `TAB` |
+| 模拟器内置命令行 | `` ` ``（反引号） |
 
-<img width="816" alt="image" src="https://github.com/user-attachments/assets/0d281a72-f8f2-424e-b0ac-105ed01478a6" />
+更多键位细节见上游 Wiki：[模拟器键位](https://github.com/wangyu-/NC2000/wiki/%E6%A8%A1%E6%8B%9F%E5%99%A8%E9%94%AE%E4%BD%8D)。
 
-<br>
+### 2. 切换或上传自定义 ROM
 
-<img width="270" alt="image" src="https://github.com/user-attachments/assets/03c426b6-b2bc-434d-adf6-97dbe8f60144">
-<img width="270" alt="image" src="https://github.com/user-attachments/assets/3ff956a8-83b9-42bf-a57d-63398c73c981">
-<img width="270" alt="image" src="https://github.com/user-attachments/assets/b95e775c-2e61-40f8-bd37-905af0d6c772">
+1. 打开左侧抽屉，在 **ROM 选择** 下拉框中切换内置 ROM 并点击 **应用**，模拟器会自动热切换到目标 ROM。
+2. 如需运行自己的 ROM，在 **上传自定义 ROM** 区域选择（或直接将文件拖拽到页面任意位置）配齐对应的 `.nor`、`.nand`、`.nand0` 三个文件，点击加载即可。
 
+### 3. 浏览器与文曲星互传文件
 
-<br>
-<img width="270" alt="image" src="https://github.com/wangyu-/NC2000/assets/4922024/991604a8-2b8a-442f-885a-f94f3d40b868">
-<img width="270" alt="image" src="https://github.com/wangyu-/NC2000/assets/4922024/15f89720-2ba4-41b6-91f0-5041deb68c3b">
-<img width="270" alt="image" src="https://github.com/wangyu-/NC2000/assets/4922024/ce8f6dea-a2ab-46ac-bdc0-6a93b821640e">
+> **重要说明**：文曲星端的目标目录取决于你在文曲星**资源管理器**中当前进入的目录。传输前请先进入文曲星系统，并点击面板上的 **📂 打开资源管理器** 切换到想要操作的目录。
 
-<br>
+- **本地文件 → 文曲星（`put` / `putx`）**：
+  1. 在 **文曲星文件传输** 面板切换到 **📤 发送到文曲星 (put)**。
+  2. 点击选择或拖拽本地文件（如 `.bas`、`.bin`、`.txt`、`.lav`、`.pac` 等）。
+  3. 确认文曲星内保存文件名（请勿包含空格）。如果选择的是 `.bin` 或 `.txt`，默认会勾选 `putx` 自动转换（`.bin` 自动解密，`.txt` 自动添加文曲星文本头），也可按需取消勾选以原样写入。
+  4. 点击 **发送到文曲星**，稍候片刻即可在文曲星资源管理器中看到文件。
+- **文曲星 → 本地电脑（`get`）**：
+  1. 在文曲星资源管理器中进入目标文件所在目录。
+  2. 在面板切换到 **📥 从文曲星导出 (get)**，输入文曲星内的文件名（以及可选的本地保存文件名）。
+  3. 点击 **从文曲星导出并下载**，导出完成后浏览器会自动弹出文件下载。
+- **新建目录**：点击 **📁 新建文件夹** 输入目录名即可在文曲星当前目录内创建文件夹。
 
-<img width="270" alt="image" src="https://github.com/wangyu-/NC2000/assets/4922024/d2d0d8b7-a291-4778-9d2c-511ce0c4017e">
-<img width="270" alt="image" src="https://github.com/wangyu-/NC2000/assets/4922024/b699cf4a-4831-4203-9446-9b6f7f257caa">
-<img width="270" alt="image" src="https://github.com/wangyu-/NC2000/assets/4922024/07fc2e49-46f8-4d84-8402-7bbdbd33d239">
+### 4. 常用内置命令速查
 
-# NC2000/1020Emu
+除可视化界面外，也可以在侧边栏 **命令输入** 框中直接发送原版模拟器支持的命令（支持 `↑`/`↓` 切换历史命令并可在下方查看实时输出日志）：
 
-文曲星nc2000/nc2600/nc1020模拟器。跨平台，可以运行在windows/linux/mac。
+| 命令 | 说明 | 示例 |
+| --- | --- | --- |
+| `file_manager` | 在文曲星中打开资源管理器 | `file_manager` |
+| `create_folder <dir>` | 在文曲星当前目录新建文件夹 | `create_folder games` |
+| `put <vfs路径> [目标名]` | 将 VFS 中的文件写入文曲星当前目录 | `put /transfer/A.bas A.bas` |
+| `putx <vfs路径> [目标名]` | 自动解密 `.bin` 或给 `.txt` 加头后写入文曲星 | `putx /transfer/demo.bin` |
+| `get <文曲星文件名> [vfs路径]` | 从文曲星当前目录读取文件到 VFS | `get TEST.bas /transfer/TEST.bas` |
+| `save_flash` / `save_all` | 将修改后的 Flash / 状态保存到 VFS | `save_flash` |
+| `speed [倍率]` | 调整模拟运行速度（不带参数恢复 1x） | `speed 2` |
+| `sync_time` | 将文曲星时间与当前系统时间同步 | `sync_time` |
+| `warm_reset` / `cold_reset` | 热复位 / 冷复位 | `warm_reset` |
+| `load_nc2000 <rom前缀>` | 热切换 NC2000/2600 ROM | `load_nc2000 roms/fc42` |
+| `beeper_volume <数值>` | 调整蜂鸣器音量 | `beeper_volume 0.5` |
+| `speaker_volume <数值>` | 调整发音/扬声器音量 | `speaker_volume 1.0` |
 
-支持以下feature：
-* 运行从真机dump的rom
-* 兼容真机软件，和各种自制内核
-* 下载, 上传文件, 保存
-* 发音，蜂鸣器
-* 4灰度
-* 液晶格栅效果, 液晶残影, 液晶屏侧面的小图标
-* 热键唤醒, 闹铃唤醒
-* [红外/串口通信](https://github.com/wangyu-/NC2000/wiki/%E7%BA%A2%E5%A4%96-%E4%B8%B2%E5%8F%A3%E9%80%9A%E4%BF%A1)
-* [即时存档](https://github.com/wangyu-/NC2000/wiki/%E5%8D%B3%E6%97%B6%E5%AD%98%E6%A1%A3)
-* 超频
+完整命令文档请参考原版 Wiki：[模拟器命令](https://github.com/wangyu-/NC2000/wiki/%E6%A8%A1%E6%8B%9F%E5%99%A8%E5%91%BD%E4%BB%A4)。
 
-经测试支持的rom:
-* nc2000a `官方3.3`
-* nc2000c `官方3.5`
-* nc2600c `官方3.2`, `3.5内核 by 73139`,`3.5内核简体版 by luxietian` ,`4.1内核 by qiqi`, `4.1内核保留剑桥版 by qiqi`, `非常4.2内核 by 41824984`, `5.0内核 by epc`
-* 哈电族nc2000 `官方3.6B`
-* nc1020 `官方3.6` `4.3内核by SAILOR-HB` `4.9内核 by ZHY` `5.3内核 by 逍遥人`
-* 哈电族nc1020 `官方5.2`
+---
 
-更多介绍见wiki [概述](https://github.com/wangyu-/NC2000/wiki/%E6%A6%82%E8%BF%B0)
-  
-# 按键
+## 目录结构
 
-特殊键：
-
-```
-英汉 名片 计算 行程 测验 时间 网络 ：F5~F11
-on/off ： F12
-
-发音 报时：; '
-求助 中英数 输入法 ： [ ] \
-红外：Alt
-
-跳出 ： ESC
-翻页上 翻页下 ： , ?
-
-复位：ctrl+shift+F12
-```
-其他的键都跟直觉相符，与电脑上的同名键对应
-
-另:
-* `TAB`可以切换快进模式
-* <code>\`</code> 可以进入模拟器内置的命令行
-* SHIFT + <code>\`</code> 可以切至其它键位
-
-具体见wiki [模拟器键位](https://github.com/wangyu-/NC2000/wiki/%E6%A8%A1%E6%8B%9F%E5%99%A8%E9%94%AE%E4%BD%8D)
-
-# 模拟器参数
-
-### 切换型号和rom
-```
-nc2000 官方3.5:
- nc2000.exe --nc2000 --rom roms/nc2000
-nc2600 官方3.2:
- nc2000.exe --nc2000 --rom roms/nc2600
-nc1020 官方3.6:
- nc2000.exe --nc1020 --rom roms/nc1020
-```
-更多见wiki [切换不同机型和内核](https://github.com/wangyu-/NC2000/wiki/%E5%88%87%E6%8D%A2%E4%B8%8D%E5%90%8C%E6%9C%BA%E5%9E%8B%E5%92%8C%E5%86%85%E6%A0%B8)
-
-### 超频
-
-```
-nc2000.exe --oc 2 （超频到2倍速）
+```text
+NC2000-wasm/
+├── .github/workflows/
+│   └── deploy-pages.yml      # GitHub Actions 自动编译 WASM + 构建前端 + 部署 Pages
+├── build.sh                  # Emscripten 编译脚本（输出到 web/src/generated/）
+├── CMakeLists.txt            # CMake 构建配置（同时兼容原生 SDL2 与 Emscripten）
+├── *.cpp / *.h / dsp_new/    # 上游 NC2000 核心模拟器源码
+└── web/                      # Vue 3 + TypeScript + Vite 前端工程
+    ├── public/
+    │   ├── resource/         # LCD 液晶格栅与侧边图标素材
+    │   └── roms/             # 内置 ROM 文件
+    ├── src/
+    │   ├── App.vue           # 主界面、抽屉控制、命令终端与键盘事件隔离
+    │   ├── components/
+    │   │   ├── FileTransfer.vue    # 可视化文件传输（put / putx / get / mkdir）
+    │   │   ├── FileManager.vue     # Emscripten VFS 虚拟文件浏览器
+    │   │   ├── RomUploader.vue     # 自定义 ROM 选择与拖拽上传
+    │   │   └── VirtualKeyboard.vue # 文曲星虚拟键盘
+    │   └── generated/        # ./build.sh 生成的 wqxsim.js & wqxsim.wasm（已 gitignore）
+    └── dist/                 # Vite 生产构建产物（已 gitignore）
 ```
 
-### 调整屏幕
+---
 
-#### 调整背景颜色
+## 本地开发与构建
+
+### 环境要求
+
+- [Emscripten](https://emscripten.org/docs/getting_started/index.html)（提供 `em++` 命令）
+- [Bun](https://bun.sh/)（推荐，或 Node.js）
+
+### 1. 安装前端依赖
+
+```bash
+cd web
+bun install
 ```
-nc2000.exe --rgb-scale 1,1,0.92
+
+### 2. 编译 WASM 核心
+
+在仓库根目录执行：
+
+```bash
+./build.sh
 ```
-屏幕背景色为红1.0绿1.0蓝0.92，也就是淡黄色背景，效果：
 
-<img width="500" alt="image" src="https://github.com/user-attachments/assets/e6bc079c-eb38-4bae-a706-3b9cd9108615" />
+或在 `web/` 目录执行：
 
-#### 调整屏幕尺寸
+```bash
+bun run build:wasm
 ```
-nc2000.exe --pixel-size 3 --gap-size 1 --lcd-scale 1      
+
+编译产物 `wqxsim.js` 和 `wqxsim.wasm` 会输出到 `web/src/generated/`（不纳入 Git 版本控制）。
+
+### 3. 启动本地开发服务器
+
+```bash
+cd web
+bun run dev
 ```
-每个wqx像素对应3个屏幕像素，wqx像素间隔对应1个屏幕像素，缩放1倍
 
-### 完整参数
+默认会在本地启动 Vite 开发服务器（自动配置 COOP/COEP 响应头）。
 
-见wiki [模拟器参数](https://github.com/wangyu-/NC2000/wiki/%E6%A8%A1%E6%8B%9F%E5%99%A8%E5%8F%82%E6%95%B0)
+### 4. 一键完整生产构建
 
-# 模拟器命令行
+```bash
+cd web
+bun run build:all
+```
 
-按<code>`</code>进入模拟的内置的命令行后，可以输入各种命令，如图：
+该命令会依次执行 `./build.sh` 编译 WASM、`vue-tsc -b` 类型检查以及 `vite build` 打包，最终静态站点产物输出在 `web/dist/`，可使用 `bun run preview` 本地预览。
 
-<img width="500" alt="image" src="https://github.com/user-attachments/assets/ab0955ee-38ec-4757-87fb-f99eb03c6210" />
+---
 
-### 下载相关命令
+## GitHub Actions 自动部署 Pages
 
-`create_dir folder1`： 在文曲星当前目录内创建一个名为`foler1`的目录。 
+本项目已配置 [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml)，推送到 `main` 分支（或手动触发 `workflow_dispatch`）时会自动完成以下流程：
 
-`put A.bas B.bas` ：把电脑的`A.bas`下载到文曲星的当前目录，命名为`B.bas`
+1. 使用 `mymindstorm/setup-emsdk` 安装最新版 Emscripten 并执行 `./build.sh` 编译 WASM 模块
+2. 使用 `oven-sh/setup-bun` 安装依赖并执行 `bun run build` 构建 `web/dist`
+3. 使用官方 `actions/upload-pages-artifact` 与 `actions/deploy-pages` 自动发布至 GitHub Pages
 
-`put A.bas` 把电脑的`A.bas`下载到文曲星的当前目录，命名为`A.bas` (也就是上一个命令省略了一个参数的形式)
+### 仓库设置
 
-`get B.bas A.bas` ：把文曲星的当前目录的`B.bas`上传到电脑，命名为`A.bas`
+Fork 本项目后，只需在 GitHub 仓库的 **Settings → Pages → Build and deployment → Source** 中选择 **GitHub Actions**，推送代码后即可自动上线，无需再将编译产物提交到仓库。
 
+---
 
-#### Note
+## 同步上游更新
 
-1. 如何切换当前目录呢？ 你在文曲星上打开资源管理器，进入哪个目录，哪个目录就是你的当前目录。
-2. 以上命令需要文曲星在进入系统以后才可以运行。
-3. `put`命令是把文件原封不动下载到文曲星。文曲星常见的bin是加密的，需要先解密才能传到文曲星上用。 见wiki [bin加密解密](https://github.com/wangyu-/NC2000/wiki/bin%E5%8A%A0%E5%AF%86%E8%A7%A3%E5%AF%86)
+本项目基于上游 [wangyu-/NC2000](https://github.com/wangyu-/NC2000) 仅维护少量线性提交，可使用根目录的 `sync-upstream.sh` 一键拉取上游并 rebase：
 
-### flash保存
+```bash
+# 在当前分支执行 rebase（会自动创建 backup/* 安全备份分支）
+./sync-upstream.sh
 
-`save_flash`:  把模拟器对nand和nor的修改保存到硬盘。  默认模拟器是不会写硬盘的。
+# 在新建分支执行 rebase，并在完成后自动编译验证 WASM + 前端
+./sync-upstream.sh --new-branch --build
 
-另外还支持完整的状态保存，这样玩宠物猫等游戏退出模拟器后进度不会丢失，具体使用见wiki [即时存档](https://github.com/wangyu-/NC2000/wiki/%E5%8D%B3%E6%97%B6%E5%AD%98%E6%A1%A3)
+# rebase + 编译验证通过后自动 --force-with-lease 推送到远端
+./sync-upstream.sh --build --push
+```
 
-### 其他命令
+---
 
-完整命令见wiki [模拟器命令](https://github.com/wangyu-/NC2000/wiki/%E6%A8%A1%E6%8B%9F%E5%99%A8%E5%91%BD%E4%BB%A4)
+## 致谢与上游项目
 
-# 编译
-
-见wiki [How to compile](https://github.com/wangyu-/NC2000/wiki/How-to-compile)
-
-# 代码基于以下项目
-
-**这个项目本质上是Sim800和Wayback800的fork：**
-
-[Sim800](https://github.com/banxian/Sim800 ): cc800模拟器。 作者：曾半仙
-
-[Wayback800](https://github.com/banxian/Wayback800iOS): cc800/pc1000模拟器。（同一作者的新版）
-
-**DSP功能基于：**
-
-Pc1000emux。 作者：Lee。
-
-**CPU[1]， IO，中断处理参考、复用了：**
-
-Pc1000emux，nc3000emux旧版，nc3000emux新版(没有源码) 作者：Lee。
-
-[1] 软件默认运行wayback的handypsp cpu实现，不过也支持pc1000emux的cpu实现用做对比查错。用 `--cpu 2`可以切换至pc1000emux的cpu
-
-**Bin解密功能基于：**
-
-Ftplink。 作者：Lee。
-
-**早期版本基于：**
-
-[nc1020模拟器SDL版](https://github.com/Wang-Yue/NC1020) 作者：Wang-Yue。
-
-nc1020模拟器C++源码（`nc1020.cpp`, `nc1020.h`），在多个项目中出现，原作者未知。
-
-### 感谢
-
-感谢以上项目作者。
-
-此外，诗诺比对本项目提供了很多帮助，特此感谢。
-
-# Wiki
-
-更多信息见wiki: https://github.com/wangyu-/NC2000/wiki/
-
+- 核心模拟器与硬件仿真逻辑来自上游项目 [wangyu-/NC2000](https://github.com/wangyu-/NC2000)，感谢原作者 `wangyu-` 及社区贡献者（完整项目致谢列表见上游仓库）。
+- 详细硬件说明、ROM 兼容列表与高级用法请查阅 [wangyu-/NC2000 Wiki](https://github.com/wangyu-/NC2000/wiki/)。

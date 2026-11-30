@@ -1,0 +1,25 @@
+# CMake / Native build files
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+Makefile
+compile_commands.json
+*.cmake
+Testing/
+build/
+a.out
+wqxsim
+*.exe
+
+# Cache & OS
+.cache/
+.DS_Store
+
+# Generated WASM & Web build outputs
+web/dist/
+web/src/generated/
+web/**/wqxsim.js
+web/**/wqxsim.wasm
+
+# IDE
+.idea/
