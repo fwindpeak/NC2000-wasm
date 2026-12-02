@@ -1,7 +1,5 @@
 <template>
   <div class="file-transfer">
-    <h3>文曲星文件传输</h3>
-
     <div class="transfer-tip">
       文曲星端目录取决于你在模拟器<strong>资源管理器</strong>中当前所在的目录。
     </div>
@@ -530,48 +528,43 @@ async function executeGet() {
 
 <style scoped lang="less">
 .file-transfer {
-  margin-bottom: 20px;
-  padding: 12px;
-  background-color: #f8fafc;
-  border: 1px solid #e2e8f0;
-  border-radius: 8px;
-
-  h3 {
-    margin: 0 0 8px 0;
-    font-size: 16px;
-    color: #1e293b;
-  }
+  margin: 0;
+  padding: 0;
 }
 
 .transfer-tip {
   font-size: 12px;
-  color: #64748b;
+  color: var(--ink-secondary, #535865);
   line-height: 1.5;
   margin-bottom: 10px;
 }
 
 .quick-actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   margin-bottom: 10px;
 }
 
 .action-btn {
   flex: 1;
-  padding: 6px 8px;
+  padding: 7px 8px;
   font-size: 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 4px;
-  background-color: #fff;
-  color: #334155;
+  font-weight: 500;
+  border: 1px solid var(--border-hairline, #dfdcd3);
+  border-radius: 6px;
+  background-color: var(--bg-sidebar, #f7f6f2);
+  color: var(--ink-primary, #181a1f);
   cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 
   &:hover:not(:disabled) {
-    background-color: #f1f5f9;
+    background-color: var(--accent-soft, #e8effa);
+    border-color: #b7cceb;
+    color: var(--accent, #1b468c);
   }
 
   &:disabled {
-    opacity: 0.5;
+    opacity: 0.45;
     cursor: not-allowed;
   }
 }
@@ -587,22 +580,24 @@ async function executeGet() {
 }
 
 .mini-btn {
-  padding: 6px 10px;
+  padding: 0 10px;
+  height: 34px;
   font-size: 12px;
+  font-weight: 600;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
 
   &.primary {
-    background-color: #3498db;
+    background-color: var(--accent, #1b468c);
     color: #fff;
 
     &:hover:not(:disabled) {
-      background-color: #2980b9;
+      background-color: var(--accent-hover, #14366e);
     }
 
     &:disabled {
-      background-color: #bdc3c7;
+      opacity: 0.45;
       cursor: not-allowed;
     }
   }
@@ -618,16 +613,16 @@ async function executeGet() {
   flex: 1;
   padding: 7px 6px;
   font-size: 12px;
-  border: 1px solid #cbd5e1;
-  border-radius: 4px;
-  background-color: #fff;
-  color: #475569;
+  border: 1px solid var(--border-hairline, #dfdcd3);
+  border-radius: 6px;
+  background-color: var(--bg-sidebar, #f7f6f2);
+  color: var(--ink-secondary, #535865);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: all 0.15s ease;
 
   &.active {
-    background-color: #3498db;
-    border-color: #3498db;
+    background-color: var(--accent, #1b468c);
+    border-color: var(--accent, #1b468c);
     color: #fff;
     font-weight: 600;
   }
@@ -636,7 +631,7 @@ async function executeGet() {
 .boost-option {
   margin-bottom: 10px;
   font-size: 11px;
-  color: #475569;
+  color: var(--ink-secondary, #535865);
   line-height: 1.4;
 }
 
@@ -647,18 +642,18 @@ async function executeGet() {
 }
 
 .drop-zone {
-  border: 1.5px dashed #94a3b8;
-  border-radius: 6px;
-  padding: 14px 10px;
+  border: 1.5px dashed var(--border-strong, #c8c4b8);
+  border-radius: 8px;
+  padding: 12px 10px;
   text-align: center;
-  background-color: #fff;
+  background-color: var(--bg-sidebar, #f7f6f2);
   cursor: pointer;
-  transition: border-color 0.2s, background-color 0.2s;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
 
   &:hover,
   &.dragging {
-    border-color: #3498db;
-    background-color: #eff6ff;
+    border-color: var(--accent, #1b468c);
+    background-color: var(--accent-soft, #e8effa);
   }
 }
 
@@ -667,22 +662,22 @@ async function executeGet() {
 }
 
 .drop-title {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  color: #334155;
+  color: var(--ink-primary, #181a1f);
 }
 
 .drop-hint,
 .selected-file-meta {
   font-size: 11px;
-  color: #64748b;
+  color: var(--ink-muted, #7c818e);
   margin-top: 4px;
 }
 
 .selected-file-name {
   font-size: 13px;
   font-weight: 600;
-  color: #0f172a;
+  color: var(--ink-primary, #181a1f);
   word-break: break-all;
 }
 
@@ -694,22 +689,23 @@ async function executeGet() {
 
 .field-label {
   font-size: 12px;
-  color: #475569;
+  color: var(--ink-secondary, #535865);
 }
 
 .text-input {
   width: 100%;
   box-sizing: border-box;
-  padding: 7px 8px;
-  border: 1px solid #cbd5e1;
-  border-radius: 4px;
-  font-size: 13px;
-  font-family: monospace;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong, #c8c4b8);
+  border-radius: 6px;
+  font-size: 12px;
+  font-family: var(--font-mono, monospace);
   background-color: #fff;
 
   &:focus {
     outline: none;
-    border-color: #3498db;
+    border-color: var(--accent, #1b468c);
   }
 }
 
@@ -718,11 +714,15 @@ async function executeGet() {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: #334155;
+  color: var(--ink-secondary, #535865);
   cursor: pointer;
 
+  input {
+    accent-color: var(--accent, #1b468c);
+  }
+
   code {
-    background: #e2e8f0;
+    background: var(--bg-subtle, #efede6);
     padding: 1px 4px;
     border-radius: 3px;
   }
@@ -730,21 +730,23 @@ async function executeGet() {
 
 .submit-btn {
   width: 100%;
-  padding: 8px;
-  background-color: #2ecc71;
+  height: 34px;
+  padding: 0 12px;
+  background-color: var(--success, #1f7a4c);
   color: #fff;
   border: none;
-  border-radius: 4px;
-  font-size: 13px;
+  border-radius: 6px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.15s ease;
 
   &:hover:not(:disabled) {
-    background-color: #27ae60;
+    background-color: #17623c;
   }
 
   &:disabled {
-    background-color: #bdc3c7;
+    opacity: 0.45;
     cursor: not-allowed;
   }
 }
@@ -752,24 +754,24 @@ async function executeGet() {
 .transfer-status {
   margin-top: 10px;
   padding: 8px;
-  border-radius: 4px;
+  border-radius: 6px;
   font-size: 12px;
   line-height: 1.4;
   word-break: break-word;
 
   &.info {
-    background-color: #e0f2fe;
-    color: #0369a1;
+    background-color: var(--accent-soft, #e8effa);
+    color: var(--accent, #1b468c);
   }
 
   &.success {
-    background-color: #dcfce7;
-    color: #15803d;
+    background-color: #edf7f1;
+    color: var(--success, #1f7a4c);
   }
 
   &.error {
-    background-color: #fee2e2;
-    color: #b91c1c;
+    background-color: #fdecec;
+    color: var(--danger, #c0392b);
   }
 }
 </style>

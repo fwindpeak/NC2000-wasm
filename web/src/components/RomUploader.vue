@@ -389,9 +389,9 @@ defineExpose({
 
 <style scoped lang="less">
 .rom-uploader {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px dashed #ddd;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border-strong, #c8c4b8);
 }
 
 .model-selector {
@@ -400,62 +400,69 @@ defineExpose({
   .meta-label {
     display: block;
     font-size: 12px;
-    color: #555;
-    margin-bottom: 4px;
+    font-weight: 500;
+    color: var(--ink-secondary, #535865);
+    margin-bottom: 5px;
   }
 
   .model-select {
     width: 100%;
     box-sizing: border-box;
-    padding: 6px 8px;
+    height: 34px;
+    padding: 0 10px;
     font-size: 13px;
-    border: 1px solid #ccc;
-    border-radius: 4px;
+    color: var(--ink-primary, #181a1f);
+    border: 1px solid var(--border-strong, #c8c4b8);
+    border-radius: 6px;
     background-color: #fff;
     margin-bottom: 0;
+
+    &:focus {
+      outline: none;
+      border-color: var(--accent, #1b468c);
+    }
   }
 }
 
 .drop-zone {
-  border: 2px dashed #bdc3c7;
-  border-radius: 6px;
-  padding: 14px 10px;
+  border: 1.5px dashed var(--border-strong, #c8c4b8);
+  border-radius: 8px;
+  padding: 12px 10px;
   text-align: center;
   cursor: pointer;
-  background-color: #fafafa;
-  transition: all 0.2s ease;
+  background-color: var(--bg-sidebar, #f7f6f2);
+  transition: border-color 0.18s ease, background-color 0.18s ease;
 
   &:hover {
-    border-color: #3498db;
-    background-color: #f0f8ff;
+    border-color: var(--accent, #1b468c);
+    background-color: var(--accent-soft, #e8effa);
   }
 
   &.is-dragging {
-    border-color: #2980b9;
-    background-color: #e3f2fd;
-    transform: scale(1.01);
+    border-color: var(--accent, #1b468c);
+    background-color: var(--accent-soft, #e8effa);
   }
 
   &.is-ready {
-    border-color: #27ae60;
-    background-color: #f0fbf4;
+    border-color: var(--success, #1f7a4c);
+    background-color: #edf7f1;
   }
 
   .drop-icon {
-    font-size: 20px;
+    font-size: 18px;
     margin-bottom: 4px;
   }
 
   .drop-title {
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 600;
-    color: #2c3e50;
-    margin-bottom: 4px;
+    color: var(--ink-primary, #181a1f);
+    margin-bottom: 3px;
   }
 
   .drop-hint {
     font-size: 11px;
-    color: #7f8c8d;
+    color: var(--ink-muted, #7c818e);
     line-height: 1.4;
   }
 }
@@ -464,7 +471,7 @@ defineExpose({
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .file-slot {
@@ -472,73 +479,74 @@ defineExpose({
   align-items: center;
   gap: 8px;
   padding: 5px 8px;
-  border-radius: 4px;
-  background-color: #f4f5f7;
-  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background-color: var(--bg-sidebar, #f7f6f2);
+  border: 1px solid var(--border-hairline, #dfdcd3);
   font-size: 12px;
 
   &.filled {
-    background-color: #eef9f1;
-    border-color: #a8e0ba;
+    background-color: #edf7f1;
+    border-color: #a8d8be;
   }
 
   .slot-badge {
-    font-family: monospace;
+    font-family: var(--font-mono, monospace);
     font-weight: 700;
-    color: #34495e;
+    color: var(--ink-primary, #181a1f);
     min-width: 48px;
   }
 
   .slot-name {
     flex: 1;
-    color: #666;
+    color: var(--ink-muted, #7c818e);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 
     .slot-size {
-      color: #888;
+      color: var(--ink-muted, #7c818e);
       margin-left: 4px;
     }
   }
 
   &.filled .slot-name {
-    color: #1e7e34;
+    color: var(--success, #1f7a4c);
     font-weight: 500;
   }
 
   .slot-clear {
     background: none;
     border: none;
-    color: #999;
+    color: var(--ink-muted, #7c818e);
     cursor: pointer;
     font-size: 16px;
     line-height: 1;
     padding: 0 4px;
 
     &:hover {
-      color: #e74c3c;
+      color: var(--danger, #c0392b);
     }
   }
 }
 
 .rom-meta {
-  margin-top: 10px;
+  margin-top: 8px;
 
   .meta-label {
     display: block;
     font-size: 12px;
-    color: #555;
+    color: var(--ink-secondary, #535865);
     margin-bottom: 4px;
   }
 
   .meta-input {
     width: 100%;
     box-sizing: border-box;
-    padding: 6px 8px;
+    height: 34px;
+    padding: 0 10px;
     font-size: 13px;
-    border: 1px solid #ccc;
-    border-radius: 4px;
+    border: 1px solid var(--border-strong, #c8c4b8);
+    border-radius: 6px;
   }
 }
 
@@ -548,54 +556,59 @@ defineExpose({
   line-height: 1.4;
 
   &.info {
-    color: #555;
+    color: var(--ink-secondary, #535865);
   }
 
   &.success {
-    color: #27ae60;
+    color: var(--success, #1f7a4c);
   }
 
   &.error {
-    color: #e74c3c;
+    color: var(--danger, #c0392b);
   }
 }
 
 .actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   margin-top: 10px;
 
   .primary-button {
     flex: 1;
-    padding: 8px;
-    background-color: #3498db;
+    height: 34px;
+    padding: 0 12px;
+    background-color: var(--accent, #1b468c);
     color: #fff;
     border: none;
-    border-radius: 4px;
+    border-radius: 6px;
     cursor: pointer;
-    font-size: 13px;
+    font-size: 12px;
+    font-weight: 600;
+    transition: background-color 0.15s ease;
 
     &:hover:not(:disabled) {
-      background-color: #2980b9;
+      background-color: var(--accent-hover, #14366e);
     }
 
     &:disabled {
-      background-color: #bdc3c7;
+      opacity: 0.45;
       cursor: not-allowed;
     }
   }
 
   .clear-button {
-    padding: 8px 12px;
-    background-color: #ecf0f1;
-    color: #333;
-    border: none;
-    border-radius: 4px;
+    height: 34px;
+    padding: 0 12px;
+    background-color: var(--bg-subtle, #efede6);
+    color: var(--ink-primary, #181a1f);
+    border: 1px solid var(--border-hairline, #dfdcd3);
+    border-radius: 6px;
     cursor: pointer;
-    font-size: 13px;
+    font-size: 12px;
+    font-weight: 600;
 
     &:hover:not(:disabled) {
-      background-color: #dce1e4;
+      background-color: #e4e1d8;
     }
   }
 }

@@ -1,7 +1,5 @@
 <template>
     <div class="file-manager">
-        <h3>文件管理</h3>
-
         <!-- 路径导航 -->
         <div class="path-navigator">
             <button @click="navigateTo('/')" class="path-item home">/</button>
@@ -779,198 +777,210 @@ defineExpose({
 <style scoped lang="less">
 .file-manager {
     max-width: 100%;
-    margin: 0 auto;
-    padding: 15px;
-    background-color: #f9f9f9;
-    border-radius: 8px;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-}
-
-h3 {
-    margin-top: 0;
-    margin-bottom: 15px;
-    color: #333;
+    margin: 0;
+    padding: 0;
 }
 
 .path-navigator {
     display: flex;
     align-items: center;
-    margin-bottom: 15px;
-    padding: 10px;
-    background-color: #fff;
-    border-radius: 4px;
+    margin-bottom: 10px;
+    padding: 6px 8px;
+    background-color: var(--bg-sidebar, #f7f6f2);
+    border: 1px solid var(--border-hairline, #dfdcd3);
+    border-radius: 6px;
     flex-wrap: wrap;
 }
 
 .path-item {
     background: none;
     border: none;
-    color: #2c3e50;
+    color: var(--ink-primary, #181a1f);
     cursor: pointer;
-    padding: 2px 8px;
-    border-radius: 3px;
-    font-size: 14px;
-    transition: background-color 0.2s;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-family: var(--font-mono, monospace);
+    transition: background-color 0.15s ease;
 
     &:hover {
-        background-color: #e3f2fd;
+        background-color: var(--accent-soft, #e8effa);
+        color: var(--accent, #1b468c);
     }
 
     &.home {
-        font-weight: bold;
+        font-weight: 700;
     }
 }
 
 .path-separator {
-    color: #7f8c8d;
-    margin: 0 4px;
+    color: var(--ink-muted, #7c818e);
+    margin: 0 2px;
 }
 
 .toolbar {
     display: flex;
-    gap: 10px;
-    margin-bottom: 15px;
+    gap: 6px;
+    margin-bottom: 10px;
     flex-wrap: wrap;
 }
 
 .toolbar-button {
-    padding: 8px 12px;
-    background-color: #ecf0f1;
-    border: 1px solid #bdc3c7;
-    border-radius: 4px;
+    flex: 1;
+    min-width: 84px;
+    padding: 6px 8px;
+    background-color: var(--bg-sidebar, #f7f6f2);
+    border: 1px solid var(--border-hairline, #dfdcd3);
+    border-radius: 6px;
+    color: var(--ink-primary, #181a1f);
     cursor: pointer;
-    font-size: 14px;
-    transition: all 0.2s;
+    font-size: 12px;
+    font-weight: 500;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
 
     &:hover {
-        background-color: #d5dbdb;
+        background-color: var(--bg-subtle, #efede6);
     }
 
     &.primary {
-        background-color: #3498db;
-        color: white;
-        border-color: #2980b9;
+        background-color: var(--accent, #1b468c);
+        color: #fff;
+        border-color: var(--accent, #1b468c);
 
         &:hover {
-            background-color: #2980b9;
+            background-color: var(--accent-hover, #14366e);
         }
     }
 }
 
 .file-list-container {
     background-color: #fff;
-    border-radius: 4px;
-    overflow: hidden;
-    margin-bottom: 15px;
-    max-height: 400px;
-    overflow-y: auto;
+    border: 1px solid var(--border-hairline, #dfdcd3);
+    border-radius: 6px;
+    overflow: auto;
+    margin-bottom: 10px;
+    max-height: 300px;
 }
 
 .file-list {
     width: 100%;
     border-collapse: collapse;
+    font-size: 12px;
 }
 
 .file-list th,
 .file-list td {
-    padding: 10px 15px;
+    padding: 7px 8px;
     text-align: left;
-    border-bottom: 1px solid #eee;
+    border-bottom: 1px solid var(--border-hairline, #dfdcd3);
+    vertical-align: middle;
 }
 
 .file-list th {
-    background-color: #f5f5f5;
+    background-color: var(--bg-sidebar, #f7f6f2);
     font-weight: 600;
-    color: #333;
+    color: var(--ink-secondary, #535865);
     position: sticky;
     top: 0;
+    z-index: 1;
 }
 
 .file-list tr:hover {
-    background-color: #f9f9f9;
+    background-color: #faf9f6;
 }
 
 .nav-item {
     background: none;
     border: none;
     cursor: pointer;
-    padding: 5px 10px;
+    padding: 2px 4px;
     text-align: left;
     width: 100%;
-    transition: background-color 0.2s;
+    font-size: 12px;
+    color: var(--ink-primary, #181a1f);
+    border-radius: 4px;
+    transition: background-color 0.15s ease;
 
     &:hover {
-        background-color: #e3f2fd;
-        border-radius: 3px;
+        background-color: var(--accent-soft, #e8effa);
+        color: var(--accent, #1b468c);
     }
 }
 
 .action-button {
-    padding: 4px 8px;
-    margin-right: 5px;
-    font-size: 12px;
-    background-color: #ecf0f1;
-    border: 1px solid #bdc3c7;
-    border-radius: 3px;
+    padding: 3px 6px;
+    margin: 2px 4px 2px 0;
+    font-size: 11px;
+    background-color: var(--bg-sidebar, #f7f6f2);
+    border: 1px solid var(--border-hairline, #dfdcd3);
+    border-radius: 4px;
+    color: var(--ink-primary, #181a1f);
     cursor: pointer;
-    transition: all 0.2s;
+    transition: background-color 0.15s ease;
 
     &:hover {
-        background-color: #d5dbdb;
+        background-color: var(--bg-subtle, #efede6);
+    }
+
+    &.primary-action {
+        background-color: var(--accent-soft, #e8effa);
+        border-color: #b7cceb;
+        color: var(--accent, #1b468c);
+        font-weight: 600;
     }
 
     &.delete {
-        background-color: #e74c3c;
-        color: white;
-        border-color: #c0392b;
+        background-color: #fdecec;
+        color: var(--danger, #c0392b);
+        border-color: #f5c2c0;
 
         &:hover {
-            background-color: #c0392b;
+            background-color: var(--danger, #c0392b);
+            color: #fff;
         }
     }
 }
 
 .empty-message {
-    padding: 20px;
+    padding: 18px;
     text-align: center;
-    color: #7f8c8d;
-    font-style: italic;
+    color: var(--ink-muted, #7c818e);
+    font-size: 12px;
 }
 
 .status-text {
-    padding: 10px;
-    background-color: #e8f4f8;
-    border-left: 4px solid #3498db;
-    border-radius: 3px;
-    margin-top: 10px;
-    font-size: 14px;
+    padding: 8px 10px;
+    background-color: var(--accent-soft, #e8effa);
+    border-left: 3px solid var(--accent, #1b468c);
+    border-radius: 4px;
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--ink-primary, #181a1f);
 }
 
 /* 模态框样式 */
 .modal-overlay {
     position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background-color: rgba(0, 0, 0, 0.5);
+    inset: 0;
+    background-color: rgba(15, 23, 42, 0.45);
+    backdrop-filter: blur(2px);
     display: flex;
     align-items: center;
     justify-content: center;
-    z-index: 1000;
+    z-index: 1200;
 }
 
 .modal-content {
-    background-color: white;
-    border-radius: 6px;
-    padding: 20px;
+    background-color: #fff;
+    border-radius: 10px;
+    padding: 18px;
     width: 90%;
     max-width: 400px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    box-shadow: 0 16px 40px rgba(15, 23, 42, 0.22);
 }
 
 .move-modal {
-    max-width: 600px;
+    max-width: 540px;
 }
 
 .move-dialog-content {
@@ -979,87 +989,62 @@ h3 {
 }
 
 .move-directories {
-    margin: 15px 0;
+    margin: 12px 0;
     padding: 10px;
-    background-color: #f9f9f9;
-    border-radius: 4px;
+    background-color: var(--bg-sidebar, #f7f6f2);
+    border-radius: 6px;
     max-height: 200px;
     overflow-y: auto;
 }
 
 .modal-content h4 {
     margin-top: 0;
-    margin-bottom: 15px;
-    color: #333;
+    margin-bottom: 12px;
+    color: var(--ink-primary, #181a1f);
+    font-size: 14px;
 }
 
 .rename-input {
     width: 100%;
-    padding: 10px;
-    border: 1px solid #ddd;
-    border-radius: 4px;
-    margin-bottom: 15px;
-    font-size: 14px;
+    padding: 8px 10px;
+    border: 1px solid var(--border-strong, #c8c4b8);
+    border-radius: 6px;
+    margin-bottom: 14px;
+    font-size: 13px;
     box-sizing: border-box;
 }
 
 .modal-buttons {
     display: flex;
     justify-content: flex-end;
-    gap: 10px;
+    gap: 8px;
 }
 
 .modal-button {
-    padding: 8px 16px;
+    padding: 7px 14px;
     border: none;
-    border-radius: 4px;
+    border-radius: 6px;
     cursor: pointer;
-    font-size: 14px;
-    transition: background-color 0.2s;
+    font-size: 13px;
+    font-weight: 600;
+    transition: background-color 0.15s ease;
 
     &.primary {
-        background-color: #3498db;
-        color: white;
+        background-color: var(--accent, #1b468c);
+        color: #fff;
 
         &:hover {
-            background-color: #2980b9;
+            background-color: var(--accent-hover, #14366e);
         }
     }
 
     &.secondary {
-        background-color: #ecf0f1;
-        color: #2c3e50;
+        background-color: var(--bg-subtle, #efede6);
+        color: var(--ink-primary, #181a1f);
 
         &:hover {
-            background-color: #d5dbdb;
+            background-color: #e4e1d8;
         }
-    }
-}
-
-/* 响应式样式 */
-@media (max-width: 768px) {
-    .file-manager {
-        padding: 10px;
-    }
-
-    .toolbar {
-        flex-direction: column;
-    }
-
-    .toolbar-button {
-        width: 100%;
-    }
-
-    .file-list th,
-    .file-list td {
-        padding: 8px;
-        font-size: 12px;
-    }
-
-    .action-button {
-        padding: 2px 4px;
-        font-size: 10px;
-        margin-right: 2px;
     }
 }
 </style>

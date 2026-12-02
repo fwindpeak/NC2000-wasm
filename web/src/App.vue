@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, shallowRef, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, reactive, shallowRef, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import WqxsimModule from '@/generated/wqxsim.js';
 import VirtualKeyboard from '@/components/VirtualKeyboard.vue';
 import FileTransfer from '@/components/FileTransfer.vue';
@@ -16,10 +16,12 @@ interface RomConfig {
   }>;
 }
 
+const DESKTOP_BREAKPOINT = 1024;
+
 // ROM 配置
 const romConfigs = reactive<Record<string, RomConfig>>({
   'nc2000': {
-    name: 'nc2000 官方3.5',
+    name: 'NC2000 官方 3.5',
     args: ['--nc2000', '--rom', 'roms/nc2000'],
     files: [
       { url: 'roms/nc2000.nand', vfsPath: '/roms/nc2000.nand' },
@@ -28,7 +30,7 @@ const romConfigs = reactive<Record<string, RomConfig>>({
     ]
   },
   'nc2600c_fc42': {
-    name: 'nc2600c 非常4.2 by 41824984 - 24MB扩容',
+    name: 'NC2600C 非常 4.2 (24MB 扩容)',
     args: ['--nc2000', '--rom', 'roms/fc42'],
     files: [
       { url: 'roms/fc42.nand', vfsPath: '/roms/fc42.nand' },
@@ -54,12 +56,32 @@ const filesToLoad = [
   { url: 'roms/fc42.nand', vfsPath: '/roms/fc42.nand' },
 ];
 
-const isDrawerOpen = ref(false);
+// 响应式布局与侧边栏状态
+const isDesktop = ref(typeof window !== 'undefined' ? window.innerWidth >= DESKTOP_BREAKPOINT : true);
+const isSidebarOpen = ref(isDesktop.value);
+
+// 侧边栏分组展开/收起状态
+type GroupKey = 'rom' | 'display' | 'console' | 'transfer' | 'vfs';
+const openGroups = reactive<Record<GroupKey, boolean>>({
+  rom: true,
+  display: false,
+  console: false,
+  transfer: false,
+  vfs: false,
+});
+
+function toggleGroup(key: GroupKey) {
+  openGroups[key] = !openGroups[key];
+}
+
 const currentRom = ref('nc2000');
 const currentZoom = ref(1.0);
-const isFitMode = ref(false);
-const autoFitEnabled = ref(false);
-const statusText = ref('Downloading...');
+const isFitMode = ref(true);
+const autoFitEnabled = ref(true);
+const deviceBaseWidth = ref(1028);
+const deviceBaseHeight = ref(840);
+
+const statusText = ref('正在初始化...');
 const progressValue = ref(0);
 const progressMax = ref(0);
 const showProgress = ref(false);
@@ -71,11 +93,12 @@ const commandHistory = ref<string[]>([]);
 const historyCursor = ref(-1);
 const showOutputLog = ref(true);
 let pushMessageFunction: ((message: Uint8Array) => void) | null = null;
-
+let resizeObserver: ResizeObserver | null = null;
 
 // DOM 元素引用
 const canvasRef = ref<HTMLCanvasElement | null>(null);
-const zoomContainerRef = ref<HTMLDivElement | null>(null);
+const stageViewportRef = ref<HTMLDivElement | null>(null);
+const deviceRef = ref<HTMLDivElement | null>(null);
 const outputRef = ref<HTMLTextAreaElement | null>(null);
 const romUploaderRef = ref<InstanceType<typeof RomUploader> | null>(null);
 const fileManagerRef = ref<InstanceType<typeof FileManager> | null>(null);
@@ -83,90 +106,105 @@ const fileManagerRef = ref<InstanceType<typeof FileManager> | null>(null);
 // WASM 实例
 const wasmInstance = shallowRef<any>(null);
 
+const currentRomName = computed(() => romConfigs[currentRom.value]?.name || '未知 ROM');
+const isRunning = computed(() => Boolean(wasmInstance.value) && !showSpinner.value);
 
-// 切换抽屉状态
-function toggleDrawer() {
-  isDrawerOpen.value = !isDrawerOpen.value;
+const zoomSizerStyle = computed(() => ({
+  width: `${Math.round(deviceBaseWidth.value * currentZoom.value)}px`,
+  height: `${Math.round(deviceBaseHeight.value * currentZoom.value)}px`,
+}));
+
+const zoomTransformStyle = computed(() => ({
+  transform: `scale(${currentZoom.value})`,
+}));
+
+// 切换侧边栏状态
+function toggleSidebar() {
+  isSidebarOpen.value = !isSidebarOpen.value;
 }
 
-// 关闭抽屉
-function closeDrawer() {
-  isDrawerOpen.value = false;
+// 关闭侧边栏（仅移动端遮罩点击或关闭按钮）
+function closeSidebar() {
+  isSidebarOpen.value = false;
+}
+
+// 测量设备未缩放时的原始尺寸
+function measureDeviceBaseSize() {
+  if (!deviceRef.value) return;
+  const w = deviceRef.value.offsetWidth;
+  const h = deviceRef.value.offsetHeight;
+  if (w > 0 && h > 0) {
+    deviceBaseWidth.value = w;
+    deviceBaseHeight.value = h;
+  }
 }
 
 // 应用缩放
 function applyZoom(zoomLevel: number) {
-  currentZoom.value = parseFloat(zoomLevel.toString());
-  if (zoomContainerRef.value) {
-    zoomContainerRef.value.style.transform = `scale(${currentZoom.value})`;
-  }
+  const clamped = Math.min(2.0, Math.max(0.25, Number(zoomLevel.toFixed(3))));
+  currentZoom.value = clamped;
 }
 
-// 重置缩放
+// 重置缩放为 100%
 function resetZoom() {
-  applyZoom(1.0);
   isFitMode.value = false;
   autoFitEnabled.value = false;
+  applyZoom(1.0);
 }
 
-// 适应屏幕缩放
+// 适应右侧舞台区域缩放
 function fitToScreen() {
-  if (!zoomContainerRef.value) return;
+  if (!stageViewportRef.value || !deviceRef.value) return;
+  measureDeviceBaseSize();
 
-  // 获取视口高度和宽度
-  const viewportHeight = document.body.clientHeight;
-  const viewportWidth = document.body.clientWidth;
-  console.log('viewportWidth', viewportWidth);
+  const padX = isDesktop.value ? 36 : 12;
+  const padY = isDesktop.value ? 28 : 12;
+  const availableWidth = Math.max(240, stageViewportRef.value.clientWidth - padX);
+  const availableHeight = Math.max(200, stageViewportRef.value.clientHeight - padY);
 
-  // 获取缩放容器的原始尺寸
-  const containerRect = zoomContainerRef.value.getBoundingClientRect();
-  const containerHeight = containerRect.height;
-  const containerWidth = containerRect.width;
+  const widthScale = availableWidth / deviceBaseWidth.value;
+  const heightScale = availableHeight / deviceBaseHeight.value;
 
-  // 计算可用空间
-  const availableHeight = viewportHeight - 250;
-  const availableWidth = viewportWidth - 20;
-
-  // 计算缩放比例
-  const heightScale = availableHeight / containerHeight;
-  const widthScale = availableWidth / containerWidth;
-
-  // 使用较小的缩放比例
-  const fitZoom = Math.min(heightScale, widthScale);
-  // const minZoom = Math.max(fitZoom, 0.2);
-
-  console.log('fitZoom', fitZoom, availableWidth, containerWidth);
-
+  // 自适应最大不超过 1.15x，保证清晰度与完整屏幕比例
+  const fitZoom = Math.min(widthScale, heightScale, 1.15);
   applyZoom(fitZoom);
 }
 
-// 设置缩放控制
-function setupZoomControls() {
-  // 窗口大小变化时，如果是适应屏幕模式或自动适应模式，则重新计算
-  window.addEventListener('resize', () => {
-    if (isFitMode.value || autoFitEnabled.value) {
-      fitToScreen();
+function enableFitMode() {
+  isFitMode.value = true;
+  autoFitEnabled.value = true;
+  fitToScreen();
+}
+
+function handleWindowResize() {
+  const nowDesktop = window.innerWidth >= DESKTOP_BREAKPOINT;
+  if (nowDesktop !== isDesktop.value) {
+    isDesktop.value = nowDesktop;
+    // 从桌面切到移动端时自动收起抽屉，避免遮挡
+    if (!nowDesktop) {
+      isSidebarOpen.value = false;
     }
-  });
+  }
+  if (isFitMode.value || autoFitEnabled.value) {
+    fitToScreen();
+  }
 }
 
 // 应用ROM更改
 async function applyRomChange() {
   if (!wasmInstance.value) {
-    romStatusText.value = 'WASM模块尚未加载完成，请稍后再试';
+    romStatusText.value = 'WASM 模块尚未加载完成，请稍后再试';
     return;
   }
 
   try {
-    romStatusText.value = '正在切换ROM...';
-
-    // 重新加载WASM
+    romStatusText.value = '正在切换 ROM...';
     await restartWithNewRom();
     const romConfig = romConfigs[currentRom.value];
-    romStatusText.value = romConfig ? `已切换到: ${romConfig.name || ''}` : `已切换到未知 ROM`;
+    romStatusText.value = romConfig ? `已切换到: ${romConfig.name || ''}` : '已切换到未知 ROM';
   } catch (error) {
     console.error('切换ROM时出错:', error);
-    romStatusText.value = `切换ROM失败: ${(error as Error).message}`;
+    romStatusText.value = `切换 ROM 失败: ${(error as Error).message}`;
   }
 }
 
@@ -191,7 +229,7 @@ function buildReloadCommand(args: string[]): string {
 // 使用新ROM重新启动（通过模拟器内置热切换命令，避免重入 callMain 破坏 Asyncify 栈）
 async function restartWithNewRom() {
   if (!wasmInstance.value) {
-    throw new Error('WASM实例未初始化');
+    throw new Error('WASM 实例未初始化');
   }
 
   if (!pushMessageFunction) {
@@ -203,13 +241,13 @@ async function restartWithNewRom() {
 
   console.log(`使用热切换命令加载新ROM: ${reloadCmd}`);
   pushMessageFunction!(encodeCommandForWqx(reloadCmd));
-  console.log("wqxsim 已发送新ROM切换指令。");
+  console.log('wqxsim 已发送新ROM切换指令。');
 }
 
 // 加载自定义上传的 ROM（支持 NC2000/NC3000/NC1020/NC1020TW/PC1000）
 async function handleCustomRomLoad(payload: CustomRomPayload) {
   if (!wasmInstance.value) {
-    romStatusText.value = 'WASM模块尚未加载完成，请稍后再试';
+    romStatusText.value = 'WASM 模块尚未加载完成，请稍后再试';
     return;
   }
 
@@ -259,7 +297,7 @@ async function handleCustomRomLoad(payload: CustomRomPayload) {
     await applyRomChange();
   } catch (error) {
     console.error('加载自定义ROM失败:', error);
-    romStatusText.value = `加载自定义ROM失败: ${(error as Error).message}`;
+    romStatusText.value = `加载自定义 ROM 失败: ${(error as Error).message}`;
   }
 }
 
@@ -279,26 +317,13 @@ function handleGlobalDrop(event: DragEvent) {
   });
 
   if (hasRomFile) {
-    isDrawerOpen.value = true;
-    romUploaderRef.value?.addFiles(files);
+    isSidebarOpen.value = true;
+    openGroups.rom = true;
+    nextTick(() => {
+      romUploaderRef.value?.addFiles(files);
+    });
   }
 }
-
-// 设置屏幕适应
-function setUpScreenFit() {
-  // 设置缩放控制
-  setupZoomControls();
-
-  // 延迟执行自动适应屏幕
-  setTimeout(() => {
-    fitToScreen();
-    isFitMode.value = true;
-    autoFitEnabled.value = true;
-  }, 100);
-}
-
-
-
 
 // 判断事件目标是否为可编辑表单元素（防止 SDL2 劫持输入框键盘事件）
 function isEditableElement(target: EventTarget | null): boolean {
@@ -416,7 +441,6 @@ function clearOutputLog() {
 // 异步加载和运行WASM
 async function loadAndRun() {
   try {
-    // 加载 Wasm 模块
     const Module = {
       print: (...args: any[]) => {
         console.log(...args);
@@ -433,29 +457,28 @@ async function loadAndRun() {
       canvas: canvasRef.value,
       setStatus: (text: string) => {
         console.log('setStatus', text);
-        if (text.includes('loading...')) {
+        if (text.includes('loading...') || text.includes('Downloading') || text.includes('Preparing') || text.includes('Writing')) {
           showSpinner.value = true;
         } else {
           showSpinner.value = false;
         }
-
         statusText.value = text;
       },
       totalDependencies: 0,
       monitorRunDependencies: function (left: number) {
         console.log('monitorRunDependencies', left);
         this.totalDependencies = Math.max(this.totalDependencies, left);
-        this.setStatus(left ? 'Preparing... (' + (this.totalDependencies - left) + '/' + this.totalDependencies + ')' : 'All downloads complete.');
+        this.setStatus(left ? `准备中 (${this.totalDependencies - left}/${this.totalDependencies})` : '就绪');
       },
       onRuntimeInitialized: function () {
         console.log('onRuntimeInitialized');
       }
     };
 
-    Module.setStatus('Downloading...');
+    Module.setStatus('正在下载核心模块...');
 
     window.onerror = () => {
-      Module.setStatus('Exception thrown, see JavaScript console');
+      Module.setStatus('运行异常，请查看控制台');
       showSpinner.value = false;
       Module.setStatus = (text) => {
         if (text) console.error('[post-exception status] ' + text);
@@ -466,13 +489,11 @@ async function loadAndRun() {
     const instance = await WqxsimModule(Module);
     wasmInstance.value = instance;
 
-    console.log("Wasm 模块已加载，准备文件系统...", instance);
+    console.log('Wasm 模块已加载，准备文件系统...', instance);
 
-    // 获取 FS API
     const FS = instance.FS;
 
-    // 下载所有文件
-    Module.setStatus(`Downloading ${filesToLoad.length} asset(s)...`);
+    Module.setStatus(`正在下载 ${filesToLoad.length} 个资源文件...`);
     const fetchPromises = filesToLoad.map(async (file) => {
       const response = await fetch(file.url);
       if (!response.ok) {
@@ -484,8 +505,7 @@ async function loadAndRun() {
 
     const loadedFiles = await Promise.all(fetchPromises);
 
-    // 将所有已下载的文件写入 VFS
-    Module.setStatus('Files downloaded. Writing to virtual file system...');
+    Module.setStatus('正在写入虚拟文件系统...');
     for (const file of loadedFiles) {
       const lastSlashIndex = file.path.lastIndexOf('/');
       const dirPath = lastSlashIndex > 0 ? file.path.substring(0, lastSlashIndex) : '.';
@@ -494,11 +514,10 @@ async function loadAndRun() {
       console.log(`VFS: Wrote ${file.path}`);
     }
 
+    console.log('文件系统已准备就绪。即将启动 main()...');
+    Module.setStatus('');
+    showSpinner.value = false;
 
-    console.log("文件系统已准备就绪。即将启动 main()...");
-    Module.setStatus(' ');
-
-    // 在 callMain 启动主循环前先绑定 C 侧暴露的 send_wqx_cmd 函数（使用 array 传递原始字节以支持 GBK 文件名）
     try {
       pushMessageFunction = instance.cwrap('send_wqx_cmd', null, ['array']);
       console.log('已获取 send_wqx_cmd 函数');
@@ -506,14 +525,17 @@ async function loadAndRun() {
       console.error('无法获取 send_wqx_cmd 函数:', error);
     }
 
-    // 使用当前选择的ROM配置
     const romConfig = romConfigs[currentRom.value] || { args: [] };
-    // 手动调用 main()
     instance.callMain(romConfig.args);
-    console.log("wqxsim 已启动。");
+    console.log('wqxsim 已启动。');
 
+    nextTick(() => {
+      if (isFitMode.value || autoFitEnabled.value) {
+        fitToScreen();
+      }
+    });
   } catch (err) {
-    statusText.value = 'Error during startup. See console.';
+    statusText.value = '启动失败，请查看控制台';
     console.error(err);
     showSpinner.value = false;
   }
@@ -524,8 +546,8 @@ function handleAutoFitChange(event: Event) {
   const target = event.target as HTMLInputElement;
   autoFitEnabled.value = target.checked;
   if (autoFitEnabled.value) {
-    fitToScreen();
     isFitMode.value = true;
+    fitToScreen();
   } else {
     isFitMode.value = false;
   }
@@ -534,22 +556,39 @@ function handleAutoFitChange(event: Event) {
 // 处理缩放滑块变化
 function handleZoomSliderChange(event: Event) {
   const target = event.target as HTMLInputElement;
-  applyZoom(parseFloat(target.value));
   isFitMode.value = false;
   autoFitEnabled.value = false;
+  applyZoom(parseFloat(target.value));
 }
 
 // 生命周期钩子
 onMounted(() => {
-  // 在 document 冒泡阶段拦截来自表单输入框的键盘事件，避免被 Emscripten SDL2 劫持
   document.addEventListener('keydown', blockSdlKeyboardInInputs, false);
   document.addEventListener('keyup', blockSdlKeyboardInInputs, false);
   document.addEventListener('keypress', blockSdlKeyboardInInputs, false);
+  window.addEventListener('resize', handleWindowResize);
 
-  // 设置屏幕适应
-  setUpScreenFit();
+  // 监听右侧舞台与设备容器尺寸变化，PC 侧边栏展开/收起或窗口缩放时自动精确适配
+  if (typeof ResizeObserver !== 'undefined') {
+    resizeObserver = new ResizeObserver(() => {
+      measureDeviceBaseSize();
+      if (isFitMode.value || autoFitEnabled.value) {
+        fitToScreen();
+      }
+    });
+    if (stageViewportRef.value) {
+      resizeObserver.observe(stageViewportRef.value);
+    }
+    if (deviceRef.value) {
+      resizeObserver.observe(deviceRef.value);
+    }
+  }
 
-  // 加载和运行WASM
+  nextTick(() => {
+    measureDeviceBaseSize();
+    fitToScreen();
+  });
+
   loadAndRun();
 });
 
@@ -557,492 +596,1044 @@ onUnmounted(() => {
   document.removeEventListener('keydown', blockSdlKeyboardInInputs, false);
   document.removeEventListener('keyup', blockSdlKeyboardInInputs, false);
   document.removeEventListener('keypress', blockSdlKeyboardInInputs, false);
+  window.removeEventListener('resize', handleWindowResize);
+  resizeObserver?.disconnect();
 });
 </script>
 
 <template>
-
-  <div class="app" @dragover.prevent @drop.prevent="handleGlobalDrop">
-
-
-    <!-- 抽屉式控件容器 -->
-    <div class="drawer" :class="{ open: isDrawerOpen }">
-      <h2>- </h2>
-
-      <!-- ROM Selection -->
-      <div class="control-section">
-        <h3>ROM选择</h3>
-        <select v-model="currentRom" class="full-width">
-          <option v-for="(config, key) in romConfigs" :key="key" :value="key">
-            {{ config.name }}
-          </option>
-        </select>
-        <button @click="applyRomChange" class="primary-button full-width">应用</button>
-        <div class="status-text">{{ romStatusText }}</div>
-        <RomUploader ref="romUploaderRef" :wasm-ready="Boolean(wasmInstance)" @load-rom="handleCustomRomLoad" />
-      </div>
-
-      <!-- 缩放控制 -->
-      <div class="control-section">
-        <h3>缩放控制</h3>
-        <div class="zoom-controls">
-          <label for="zoom-slider">缩放:</label>
-          <input type="range" id="zoom-slider" min="0.2" max="3" step="0.1" :value="currentZoom"
-            @input="handleZoomSliderChange" class="full-width">
-          <div class="zoom-display">
-            <span>{{ Math.round(currentZoom * 100) }}%</span>
-            <button @click="resetZoom" class="secondary-button">重置</button>
+  <div
+    class="workspace-shell"
+    :class="{
+      'is-desktop': isDesktop,
+      'is-mobile': !isDesktop,
+      'sidebar-open': isSidebarOpen,
+    }"
+    @dragover.prevent
+    @drop.prevent="handleGlobalDrop"
+  >
+    <!-- 左侧菜单栏：PC 常驻可收起，移动端抽屉 -->
+    <aside class="sidebar" :class="{ open: isSidebarOpen }" aria-label="模拟器控制面板">
+      <div class="sidebar-inner">
+        <div class="sidebar-header">
+          <div class="brand-lockup">
+            <span class="brand-dot" :class="{ active: isRunning }"></span>
+            <div>
+              <h1 class="brand-title">WQXSIM</h1>
+              <p class="brand-sub">文曲星仿真工作台</p>
+            </div>
           </div>
-        </div>
-        <label class="checkbox-label">
-          <input type="checkbox" id="auto-fit" :checked="autoFitEnabled" @change="handleAutoFitChange">
-          <span>自适应屏幕</span>
-        </label>
-      </div>
-
-      <!-- 文曲星文件传输（可视化 put / putx / get） -->
-      <FileTransfer :wasm-instance="wasmInstance" :wasm-ready="Boolean(wasmInstance)" :send-command="executeWqxCommand"
-        :on-output="onOutput" @vfs-changed="fileManagerRef?.refreshCurrentDirectory()" />
-
-      <!-- 命令输入与输出日志 -->
-      <div class="control-section">
-        <h3>命令输入</h3>
-        <div class="command-input-section">
-          <input v-model="commandText" type="text" placeholder="输入命令，如 speed 2 / sync_time / warm_reset"
-            class="full-width command-input" @keydown="handleCommandKeydown" @keyup.enter="sendCommand">
-          <button @click="sendCommand" :disabled="!wasmInstance || !commandText.trim()"
-            class="primary-button full-width">
-            发送命令
+          <button
+            type="button"
+            class="icon-btn"
+            :title="isDesktop ? '收起侧边栏' : '关闭菜单'"
+            aria-label="收起侧边栏"
+            @click="closeSidebar"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <template v-if="isDesktop">
+                <rect x="3" y="3" width="18" height="18" rx="3" />
+                <line x1="9" y1="3" x2="9" y2="21" />
+                <polyline points="15 9 12 12 15 15" />
+              </template>
+              <template v-else>
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </template>
+            </svg>
           </button>
         </div>
 
-        <div class="quick-cmd-bar">
-          <button type="button" class="quick-cmd-btn" :disabled="!wasmInstance"
-            @click="executeWqxCommand('sync_time')">同步时间</button>
-          <button type="button" class="quick-cmd-btn" :disabled="!wasmInstance"
-            @click="executeWqxCommand('warm_reset')">热复位</button>
-          <button type="button" class="quick-cmd-btn" :disabled="!wasmInstance"
-            @click="executeWqxCommand('save_flash')">保存闪存</button>
-          <button type="button" class="quick-cmd-btn" :disabled="!wasmInstance" @click="executeWqxCommand('speed 1')">1x
-            速度</button>
-        </div>
+        <div class="sidebar-scroll">
+          <!-- 分组 1: ROM 与机型 -->
+          <section class="menu-group" :class="{ expanded: openGroups.rom }">
+            <button type="button" class="group-header" :aria-expanded="openGroups.rom" @click="toggleGroup('rom')">
+              <span class="group-title-wrap">
+                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="4" width="16" height="16" rx="2" />
+                  <rect x="9" y="9" width="6" height="6" />
+                  <line x1="9" y1="1" x2="9" y2="4" /><line x1="15" y1="1" x2="15" y2="4" />
+                  <line x1="9" y1="20" x2="9" y2="23" /><line x1="15" y1="20" x2="15" y2="23" />
+                </svg>
+                <span class="group-title">ROM 与机型</span>
+              </span>
+              <span class="group-meta">
+                <span class="group-pill">{{ currentRom.toUpperCase().slice(0, 8) }}</span>
+                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </span>
+            </button>
+            <div v-show="openGroups.rom" class="group-body">
+              <div class="field-block">
+                <label class="field-label" for="rom-select">内置 ROM</label>
+                <div class="inline-row">
+                  <select id="rom-select" v-model="currentRom" class="ui-select">
+                    <option v-for="(config, key) in romConfigs" :key="key" :value="key">
+                      {{ config.name }}
+                    </option>
+                  </select>
+                  <button type="button" class="ui-btn primary shrink-0" :disabled="!wasmInstance" @click="applyRomChange">
+                    切换
+                  </button>
+                </div>
+                <div v-if="romStatusText" class="status-note">{{ romStatusText }}</div>
+              </div>
+              <RomUploader ref="romUploaderRef" :wasm-ready="Boolean(wasmInstance)" @load-rom="handleCustomRomLoad" />
+            </div>
+          </section>
 
-        <!-- 命令历史 -->
-        <div v-if="commandHistory.length > 0" class="command-history">
-          <h4>历史记录（点击回填，支持 ↑/↓）</h4>
-          <div v-for="(cmd, index) in commandHistory.slice(-5).reverse()" :key="index" class="history-item clickable"
-            @click="fillCommand(cmd)">
-            {{ cmd }}
+          <!-- 分组 2: 显示与缩放 -->
+          <section class="menu-group" :class="{ expanded: openGroups.display }">
+            <button type="button" class="group-header" :aria-expanded="openGroups.display" @click="toggleGroup('display')">
+              <span class="group-title-wrap">
+                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="2" y="3" width="20" height="14" rx="2" />
+                  <line x1="8" y1="21" x2="16" y2="21" />
+                  <line x1="12" y1="17" x2="12" y2="21" />
+                </svg>
+                <span class="group-title">显示与缩放</span>
+              </span>
+              <span class="group-meta">
+                <span class="group-pill">{{ Math.round(currentZoom * 100) }}%</span>
+                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </span>
+            </button>
+            <div v-show="openGroups.display" class="group-body">
+              <div class="zoom-panel">
+                <div class="zoom-row-head">
+                  <label for="zoom-slider" class="field-label">机身缩放比例</label>
+                  <span class="zoom-value">{{ Math.round(currentZoom * 100) }}%</span>
+                </div>
+                <input
+                  id="zoom-slider"
+                  type="range"
+                  min="0.25"
+                  max="2"
+                  step="0.05"
+                  :value="currentZoom"
+                  class="ui-range"
+                  @input="handleZoomSliderChange"
+                />
+                <div class="zoom-actions">
+                  <button type="button" class="ui-btn subtle" @click="resetZoom">100% 原尺寸</button>
+                  <button type="button" class="ui-btn subtle" @click="enableFitMode">适配窗口</button>
+                </div>
+                <label class="ui-checkbox">
+                  <input id="auto-fit" type="checkbox" :checked="autoFitEnabled" @change="handleAutoFitChange" />
+                  <span>随窗口大小自动适配</span>
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <!-- 分组 3: 快捷控制与命令 -->
+          <section class="menu-group" :class="{ expanded: openGroups.console }">
+            <button type="button" class="group-header" :aria-expanded="openGroups.console" @click="toggleGroup('console')">
+              <span class="group-title-wrap">
+                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="4 17 10 11 4 5" />
+                  <line x1="12" y1="19" x2="20" y2="19" />
+                </svg>
+                <span class="group-title">快捷控制与命令</span>
+              </span>
+              <span class="group-meta">
+                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </span>
+            </button>
+            <div v-show="openGroups.console" class="group-body">
+              <div class="quick-cmd-bar">
+                <button type="button" class="chip-btn" :disabled="!wasmInstance" @click="executeWqxCommand('sync_time')">同步时间</button>
+                <button type="button" class="chip-btn" :disabled="!wasmInstance" @click="executeWqxCommand('warm_reset')">热复位</button>
+                <button type="button" class="chip-btn" :disabled="!wasmInstance" @click="executeWqxCommand('save_flash')">保存闪存</button>
+                <button type="button" class="chip-btn" :disabled="!wasmInstance" @click="executeWqxCommand('speed 1')">1x 速度</button>
+                <button type="button" class="chip-btn" :disabled="!wasmInstance" @click="executeWqxCommand('speed 2')">2x 速度</button>
+              </div>
+
+              <div class="command-input-row">
+                <input
+                  v-model="commandText"
+                  type="text"
+                  placeholder="输入命令，如 speed 2 / sync_time"
+                  class="ui-input mono"
+                  @keydown="handleCommandKeydown"
+                  @keyup.enter="sendCommand"
+                />
+                <button
+                  type="button"
+                  class="ui-btn primary shrink-0"
+                  :disabled="!wasmInstance || !commandText.trim()"
+                  @click="sendCommand"
+                >
+                  发送
+                </button>
+              </div>
+
+              <div v-if="commandHistory.length > 0" class="command-history">
+                <div class="sub-label">历史命令（点击回填，支持 ↑/↓）</div>
+                <div class="history-chips">
+                  <button
+                    v-for="(cmd, index) in commandHistory.slice(-5).reverse()"
+                    :key="index"
+                    type="button"
+                    class="history-chip"
+                    @click="fillCommand(cmd)"
+                  >
+                    {{ cmd }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="output-log-section">
+                <div class="output-log-header">
+                  <button type="button" class="link-btn" @click="showOutputLog = !showOutputLog">
+                    {{ showOutputLog ? '收起输出日志' : '展开输出日志' }}
+                  </button>
+                  <button v-if="showOutputLog && outputText" type="button" class="link-btn muted" @click="clearOutputLog">
+                    清空
+                  </button>
+                </div>
+                <textarea
+                  v-show="showOutputLog"
+                  ref="outputRef"
+                  :value="outputText"
+                  readonly
+                  rows="5"
+                  class="output-log-textarea"
+                  placeholder="模拟器命令输出日志..."
+                ></textarea>
+              </div>
+            </div>
+          </section>
+
+          <!-- 分组 4: 文曲星文件传输 -->
+          <section class="menu-group" :class="{ expanded: openGroups.transfer }">
+            <button type="button" class="group-header" :aria-expanded="openGroups.transfer" @click="toggleGroup('transfer')">
+              <span class="group-title-wrap">
+                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                  <polyline points="17 8 12 3 7 8" />
+                  <line x1="12" y1="3" x2="12" y2="15" />
+                </svg>
+                <span class="group-title">文曲星文件传输</span>
+              </span>
+              <span class="group-meta">
+                <span class="group-pill">put / get</span>
+                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </span>
+            </button>
+            <div v-show="openGroups.transfer" class="group-body">
+              <FileTransfer
+                :wasm-instance="wasmInstance"
+                :wasm-ready="Boolean(wasmInstance)"
+                :send-command="executeWqxCommand"
+                :on-output="onOutput"
+                @vfs-changed="fileManagerRef?.refreshCurrentDirectory()"
+              />
+            </div>
+          </section>
+
+          <!-- 分组 5: 虚拟文件系统 -->
+          <section class="menu-group" :class="{ expanded: openGroups.vfs }">
+            <button type="button" class="group-header" :aria-expanded="openGroups.vfs" @click="toggleGroup('vfs')">
+              <span class="group-title-wrap">
+                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                </svg>
+                <span class="group-title">虚拟文件系统</span>
+              </span>
+              <span class="group-meta">
+                <span class="group-pill">VFS</span>
+                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </span>
+            </button>
+            <div v-show="openGroups.vfs" class="group-body">
+              <FileManager ref="fileManagerRef" :wasm-instance="wasmInstance" :send-command="executeWqxCommand" />
+            </div>
+          </section>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 移动端抽屉遮罩层（仅移动端显示，PC 无蒙层） -->
+    <div
+      v-if="!isDesktop"
+      class="drawer-overlay"
+      :class="{ show: isSidebarOpen }"
+      @click="closeSidebar"
+    ></div>
+
+    <!-- 右侧主工作区（PC 上始终可直接操作） -->
+    <main class="stage-area">
+      <header class="stage-topbar">
+        <div class="topbar-left">
+          <button
+            v-if="!isSidebarOpen || !isDesktop"
+            type="button"
+            class="sidebar-trigger"
+            :aria-expanded="isSidebarOpen"
+            aria-label="打开控制面板"
+            @click="toggleSidebar"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="18" rx="3" />
+              <line x1="9" y1="3" x2="9" y2="21" />
+            </svg>
+            <span>控制面板</span>
+          </button>
+
+          <div class="active-rom-chip" :title="currentRomName">
+            <span class="chip-dot" :class="{ online: isRunning }"></span>
+            <span class="chip-name">{{ currentRomName }}</span>
           </div>
         </div>
 
-        <!-- 模拟器输出日志 -->
-        <div class="output-log-section">
-          <div class="output-log-header">
-            <button type="button" class="link-btn" @click="showOutputLog = !showOutputLog">
-              {{ showOutputLog ? '▼ 隐藏输出日志' : '▶ 查看输出日志' }}
+        <div class="topbar-right">
+          <div v-if="showSpinner || statusText.trim()" class="boot-status">
+            <span v-show="showSpinner" class="mini-spinner"></span>
+            <span class="boot-status-text">{{ statusText }}</span>
+          </div>
+          <div class="quick-zoom-bar">
+            <button
+              type="button"
+              class="topbar-pill"
+              :class="{ active: autoFitEnabled }"
+              title="自适应当前视口"
+              @click="enableFitMode"
+            >
+              适配
             </button>
-            <button v-if="showOutputLog && outputText" type="button" class="link-btn" @click="clearOutputLog">
-              清空
+            <button
+              type="button"
+              class="topbar-pill"
+              :class="{ active: !autoFitEnabled && Math.abs(currentZoom - 1) < 0.01 }"
+              title="100% 原始尺寸"
+              @click="resetZoom"
+            >
+              {{ Math.round(currentZoom * 100) }}%
             </button>
           </div>
-          <textarea v-show="showOutputLog" ref="outputRef" :value="outputText" readonly rows="6"
-            class="output-log-textarea" placeholder="模拟器命令输出日志..."></textarea>
+        </div>
+      </header>
+
+      <div v-show="showProgress" class="progress-wrap">
+        <progress :value="progressValue" :max="progressMax"></progress>
+      </div>
+
+      <!-- 模拟器舞台视口 -->
+      <div ref="stageViewportRef" class="stage-viewport">
+        <div class="zoom-sizer" :style="zoomSizerStyle">
+          <div ref="deviceRef" class="wqx-device" :style="zoomTransformStyle">
+            <!-- 上翻盖：液晶屏面板 -->
+            <div class="wqx-lid">
+              <div class="lid-fascia">
+                <div class="lid-brand">
+                  <span class="brand-en">GOLDEN</span>
+                  <span class="brand-sep">·</span>
+                  <span class="brand-cn">文曲星</span>
+                </div>
+                <div class="lid-model-group">
+                  <span class="model-tag">NC2000</span>
+                  <span class="power-led" :class="{ on: isRunning, booting: showSpinner }" title="电源指示灯"></span>
+                </div>
+              </div>
+
+              <!-- 烟熏玻璃屏框（严格保持 972x435 画布尺寸不缩小） -->
+              <div class="wqx-lens">
+                <div class="lcd-cavity">
+                  <canvas
+                    ref="canvasRef"
+                    class="emscripten"
+                    oncontextmenu="event.preventDefault()"
+                    tabindex="-1"
+                    width="972"
+                    height="435"
+                  ></canvas>
+                </div>
+                <div class="screen_num" aria-hidden="true">
+                  <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9]" :key="n">{{ n }}</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 翻盖转轴：无缝连接屏幕与键盘 -->
+            <div class="wqx-hinge" aria-hidden="true">
+              <span class="hinge-knuckle left"></span>
+              <span class="hinge-bar"></span>
+              <span class="hinge-knuckle right"></span>
+            </div>
+
+            <!-- 下机身：键盘面板 -->
+            <div class="wqx-deck">
+              <VirtualKeyboard :wasmInstance="wasmInstance" />
+              <div class="deck-footer" aria-hidden="true">
+                <span class="deck-engraving">ELECTRONIC DICTIONARY · DIGITAL AUDIO</span>
+                <span class="deck-groove"></span>
+                <span class="deck-engraving">WASM EDITION</span>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-
-      <FileManager ref="fileManagerRef" :wasm-instance="wasmInstance" :send-command="executeWqxCommand" />
-
-    </div>
-
-    <!-- 抽屉遮罩层 -->
-    <div class="drawer-overlay" :class="{ show: isDrawerOpen }" @click="closeDrawer"></div>
-
-    <!-- 抽屉开关按钮 -->
-    <button class="drawer-toggle" @click="toggleDrawer">☰</button>
-
-    <div class="header">
-      <h1>WQXSIM</h1>
-      <div class="status">
-        <div class="spinner" v-show="showSpinner"></div>
-        <div class="emscripten">{{ statusText }}</div>
-      </div>
-    </div>
-
-    <div class="emscripten">
-      <progress :value="progressValue" :max="progressMax" v-show="showProgress"></progress>
-    </div>
-
-    <!-- 缩放容器，包含屏幕和虚拟键盘 -->
-    <div ref="zoomContainerRef" class="zoom-container">
-      <div class="emscripten_border">
-        <canvas ref="canvasRef" class="emscripten" oncontextmenu="event.preventDefault()" tabindex="-1" width="972"
-          height="435"></canvas>
-        <div class="screen_num">
-          <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9]">{{ n }}</span>
-        </div>
-      </div>
-      <VirtualKeyboard :wasmInstance="wasmInstance" />
-    </div>
-
+    </main>
   </div>
-
 </template>
 
 <style lang="less">
-// 基础样式
-body {
-  font-family: Arial, sans-serif;
+:root {
+  --bg-desk: #e8e6df;
+  --bg-desk-accent: #f3f1eb;
+  --bg-sidebar: #f7f6f2;
+  --bg-surface: #ffffff;
+  --bg-subtle: #efede6;
+  --border-hairline: #dfdcd3;
+  --border-strong: #c8c4b8;
+  --ink-primary: #181a1f;
+  --ink-secondary: #535865;
+  --ink-muted: #7c818e;
+  --accent: #1b468c;
+  --accent-hover: #14366e;
+  --accent-soft: #e8effa;
+  --success: #1f7a4c;
+  --danger: #c0392b;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --sidebar-width: 356px;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
   margin: 0;
   padding: 0;
-  // display: flex;
-  // flex-direction: column;
-  // align-items: center;
-  // background-color: #f0f0f0;
-  // overflow-x: hidden;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  color: var(--ink-primary);
+  background-color: var(--bg-desk);
+  -webkit-font-smoothing: antialiased;
+}
 
-  select {
-    padding: 8px;
-    margin-bottom: 10px;
-    border-radius: 4px;
-    border: 1px solid #ccc;
+.workspace-shell {
+  display: flex;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  position: relative;
+}
+
+/* ==================== 左侧常驻/抽屉菜单栏 ==================== */
+.sidebar {
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 20;
+}
+
+.workspace-shell.is-desktop .sidebar {
+  position: relative;
+  flex-shrink: 0;
+  width: 0;
+  opacity: 0;
+  border-right-width: 0;
+  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+
+  &.open {
+    width: var(--sidebar-width);
+    opacity: 1;
+    border-right-width: 1px;
   }
 }
 
-.app {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-
-// 移动设备检测
-.mobile-device {
-  --drawer-width: 280px;
-}
-
-// 桌面设备样式
-.desktop-device {
-  --drawer-width: 350px;
-}
-
-// 抽屉样式
-.drawer {
+.workspace-shell.is-mobile .sidebar {
   position: fixed;
   top: 0;
   left: 0;
-  width: var(--drawer-width);
-  height: 100vh;
-  background-color: #fff;
-  box-shadow: 2px 0 10px rgba(0, 0, 0, 0.1);
+  width: min(88vw, 356px);
+  height: 100dvh;
   z-index: 1000;
   transform: translateX(-100%);
-  transition: transform 0.3s ease-out;
-  overflow-y: auto;
-  padding: 20px;
-  box-sizing: border-box;
-
-  h2 {
-    margin-top: 0;
-    color: #333;
-    border-bottom: 1px solid #eee;
-    padding-bottom: 10px;
-  }
-
-  h3 {
-    margin-top: 0;
-    margin-bottom: 10px;
-    font-size: 16px;
-  }
-
-  .control-section {
-    margin-bottom: 20px;
-  }
-
-  .full-width {
-    width: 100%;
-  }
-
-  .primary-button {
-    padding: 8px;
-    background-color: #3498db;
-    color: white;
-    border: none;
-    border-radius: 4px;
-    cursor: pointer;
-    margin-bottom: 10px;
-
-    &:hover {
-      background-color: #2980b9;
-    }
-
-    &:disabled {
-      background-color: #bdc3c7;
-      cursor: not-allowed;
-    }
-  }
-
-  .secondary-button {
-    padding: 5px 10px;
-    background-color: #3498db;
-    color: white;
-    border: none;
-    border-radius: 3px;
-    cursor: pointer;
-
-    &:hover {
-      background-color: #2980b9;
-    }
-  }
-
-  .status-text {
-    margin-top: 5px;
-    font-size: 12px;
-    color: #666;
-  }
-
-  .zoom-controls {
-    margin-bottom: 10px;
-
-    label {
-      display: block;
-      margin-bottom: 5px;
-    }
-
-    .zoom-display {
-      display: flex;
-      justify-content: space-between;
-      margin-top: 5px;
-
-      span {
-        font-weight: bold;
-      }
-    }
-  }
-
-  .checkbox-label {
-    display: flex;
-    align-items: center;
-
-    input {
-      margin-right: 8px;
-    }
-  }
-
-  .command-input-section {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .command-input {
-    box-sizing: border-box;
-    padding: 8px;
-    border-radius: 4px;
-    border: 1px solid #ccc;
-    font-family: monospace;
-  }
-
-  .quick-cmd-bar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 2px;
-  }
-
-  .quick-cmd-btn {
-    padding: 4px 8px;
-    font-size: 12px;
-    border: 1px solid #cbd5e1;
-    border-radius: 4px;
-    background-color: #f8fafc;
-    color: #334155;
-    cursor: pointer;
-
-    &:hover:not(:disabled) {
-      background-color: #e2e8f0;
-    }
-
-    &:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-  }
-
-  .command-history {
-    margin-top: 12px;
-    border-top: 1px solid #eee;
-    padding-top: 8px;
-  }
-
-  .command-history h4 {
-    margin: 0 0 8px 0;
-    font-size: 13px;
-    color: #666;
-  }
-
-  .history-item {
-    font-family: monospace;
-    font-size: 12px;
-    padding: 4px 6px;
-    color: #444;
-    word-break: break-all;
-    border-radius: 3px;
-
-    &.clickable {
-      cursor: pointer;
-
-      &:hover {
-        background-color: #f1f5f9;
-      }
-    }
-  }
-
-  .output-log-section {
-    margin-top: 12px;
-    border-top: 1px solid #eee;
-    padding-top: 8px;
-  }
-
-  .output-log-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 6px;
-  }
-
-  .link-btn {
-    background: none;
-    border: none;
-    padding: 0;
-    font-size: 12px;
-    color: #3498db;
-    cursor: pointer;
-
-    &:hover {
-      text-decoration: underline;
-    }
-  }
-
-  .output-log-textarea {
-    width: 100%;
-    box-sizing: border-box;
-    padding: 6px 8px;
-    font-family: monospace;
-    font-size: 11px;
-    line-height: 1.4;
-    border: 1px solid #cbd5e1;
-    border-radius: 4px;
-    background-color: #0f172a;
-    color: #e2e8f0;
-    resize: vertical;
-  }
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 12px 0 36px rgba(15, 23, 42, 0.18);
 
   &.open {
     transform: translateX(0);
   }
 }
 
-.drawer-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
+.sidebar-inner {
+  width: var(--sidebar-width);
+  max-width: 100%;
   height: 100%;
-  background-color: rgba(0, 0, 0, 0.5);
-  z-index: 999;
-  display: none;
-
-  &.show {
-    display: block;
-  }
-}
-
-.drawer-toggle {
-  position: fixed;
-  top: 5px;
-  left: 15px;
-  z-index: 1001;
-  background-color: #3498db;
-  color: white;
-  border: none;
-  border-radius: 50%;
-  width: 50px;
-  height: 50px;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
-  font-size: 24px;
-
-  &:active {
-    background-color: #2980b9;
-  }
-}
-
-.header {
   display: flex;
   flex-direction: column;
-  align-items: center;
+}
 
-  h1 {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    padding: 10px;
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+  flex-shrink: 0;
+}
+
+.brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #d4a72c;
+  box-shadow: 0 0 0 3px rgba(212, 167, 44, 0.2);
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+
+  &.active {
+    background: #1f9d5c;
+    box-shadow: 0 0 0 3px rgba(31, 157, 92, 0.2);
+  }
+}
+
+.brand-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--ink-primary);
+  line-height: 1.2;
+}
+
+.brand-sub {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--ink-muted);
+  line-height: 1.2;
+}
+
+.icon-btn {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.1s ease;
+
+  &:hover {
+    background: var(--bg-subtle);
+    color: var(--ink-primary);
+  }
+
+  &:active {
+    transform: translateY(1px);
+  }
+}
+
+.sidebar-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ==================== 折叠分组手风琴 ==================== */
+.menu-group {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+
+  &.expanded {
+    border-color: var(--border-strong);
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  }
+}
+
+.group-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 12px;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.15s ease;
+
+  &:hover {
+    background: #faf9f6;
+  }
+}
+
+.group-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.group-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.group-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-primary);
+  white-space: nowrap;
+}
+
+.group-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.group-pill {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.chevron {
+  color: var(--ink-muted);
+  transition: transform 0.2s ease;
+}
+
+.menu-group.expanded .chevron {
+  transform: rotate(180deg);
+}
+
+.group-body {
+  padding: 12px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ==================== 统一表单与按钮系统 ==================== */
+.field-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+
+.inline-row,
+.command-input-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.ui-select,
+.ui-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+  &:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgba(27, 70, 140, 0.14);
+  }
+
+  &.mono {
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+}
+
+.ui-btn {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+
+  &.shrink-0 {
+    flex-shrink: 0;
+  }
+
+  &.primary {
+    background: var(--accent);
+    color: #fff;
+
+    &:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+  }
+
+  &.subtle {
+    flex: 1;
+    background: var(--bg-subtle);
+    color: var(--ink-primary);
+    border-color: var(--border-hairline);
+
+    &:hover:not(:disabled) {
+      background: #e4e1d8;
+    }
+  }
+
+  &:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.status-note {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  line-height: 1.4;
+}
+
+.zoom-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zoom-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.zoom-value {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.ui-range {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.zoom-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.ui-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  cursor: pointer;
+
+  input {
+    accent-color: var(--accent);
     margin: 0;
   }
 }
 
-.emscripten_border {
-  border: 1px solid #ccc;
-  margin: 10px 0;
-  background-color: #fff;
-  display: inline-block;
-}
-
-.screen_num {
-  padding-left: 218px;
+.quick-cmd-bar {
   display: flex;
-  justify-content: flex-start;
-  gap: 70px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.emscripten {
-  display: block;
-}
+.chip-btn {
+  padding: 5px 9px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--bg-sidebar);
+  color: var(--ink-primary);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
 
-canvas.emscripten {
-  border: none;
-  background-color: black;
-  // width: 935px;
-  // height: 400px;
-}
-
-#status {
-  font-size: 14px;
-  text-align: center;
-  margin-top: 10px;
-}
-
-.spinner {
-  margin: 10px auto;
-  width: 30px;
-  height: 30px;
-  position: relative;
-
-  &:before {
-    content: "";
-    display: block;
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
-    border: 3px solid rgba(0, 0, 0, 0.1);
-    border-top-color: #3498db;
-    animation: spin 1s linear infinite;
+  &:hover:not(:disabled) {
+    background: var(--accent-soft);
+    border-color: #b7cceb;
+    color: var(--accent);
   }
+
+  &:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.command-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.sub-label {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.history-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.history-chip {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-sidebar);
+  color: var(--ink-secondary);
+  cursor: pointer;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &:hover {
+    background: var(--bg-subtle);
+    color: var(--ink-primary);
+  }
+}
+
+.output-log-section {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.output-log-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+
+  &.muted {
+    color: var(--ink-muted);
+  }
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.output-log-textarea {
+  width: 100%;
+  padding: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  border: 1px solid #262b36;
+  border-radius: var(--radius-sm);
+  background: #141820;
+  color: #d6deeb;
+  resize: vertical;
+}
+
+/* ==================== 移动端遮罩 ==================== */
+.drawer-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.38);
+  backdrop-filter: blur(2px);
+  z-index: 999;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+
+  &.show {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* ==================== 右侧模拟器舞台 ==================== */
+.stage-area {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.65) 0%, transparent 55%),
+    linear-gradient(180deg, var(--bg-desk-accent) 0%, var(--bg-desk) 100%);
+  position: relative;
+}
+
+.stage-topbar {
+  height: 48px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid rgba(24, 26, 31, 0.08);
+  background: rgba(247, 246, 242, 0.78);
+  backdrop-filter: blur(8px);
+  flex-shrink: 0;
+}
+
+.topbar-left,
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sidebar-trigger {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+
+  &:hover {
+    background: var(--bg-subtle);
+  }
+
+  &:active {
+    transform: translateY(1px);
+  }
+}
+
+.active-rom-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--border-hairline);
+  font-size: 12px;
+  color: var(--ink-secondary);
+  min-width: 0;
+}
+
+.chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d4a72c;
+  flex-shrink: 0;
+
+  &.online {
+    background: #1f9d5c;
+  }
+}
+
+.chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.boot-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.mini-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(27, 70, 140, 0.18);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
 }
 
 @keyframes spin {
@@ -1051,18 +1642,318 @@ canvas.emscripten {
   }
 }
 
-#output {
-  width: 100%;
-  max-width: 800px;
-  height: 150px;
-  margin-top: 10px;
-  font-family: monospace;
-  resize: none;
+.quick-zoom-bar {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+  gap: 2px;
 }
 
+.topbar-pill {
+  height: 26px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
 
-.zoom-container {
-  transform-origin: top center;
-  // transition: transform 0.3s ease;
+  &:hover {
+    background: var(--bg-subtle);
+    color: var(--ink-primary);
+  }
+
+  &.active {
+    background: var(--accent);
+    color: #fff;
+  }
+}
+
+.progress-wrap {
+  padding: 4px 14px;
+  text-align: center;
+
+  progress {
+    width: 100%;
+    max-width: 320px;
+  }
+}
+
+.stage-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.zoom-sizer {
+  position: relative;
+  flex-shrink: 0;
+}
+
+/* ==================== 拟物化文曲星 NC2000 完整一体机身 ==================== */
+.wqx-device {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1028px;
+  transform-origin: top left;
+  display: flex;
+  flex-direction: column;
+  filter: drop-shadow(0 24px 36px rgba(24, 28, 38, 0.24)) drop-shadow(0 6px 12px rgba(24, 28, 38, 0.12));
+  user-select: none;
+}
+
+/* 上翻盖：金属银灰外壳 */
+.wqx-lid {
+  background: linear-gradient(180deg, #e3e5e9 0%, #d3d6dc 42%, #c4c8d0 100%);
+  border-radius: 22px 22px 10px 10px;
+  padding: 14px 20px 16px;
+  border: 1px solid #aeb3bc;
+  border-bottom: none;
+  box-shadow:
+    inset 0 2px 1px rgba(255, 255, 255, 0.88),
+    inset 0 -3px 6px rgba(32, 38, 48, 0.14),
+    inset 2px 0 3px rgba(255, 255, 255, 0.45),
+    inset -2px 0 3px rgba(32, 38, 48, 0.08);
+}
+
+.lid-fascia {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 8px 10px;
+}
+
+.lid-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: #2b3547;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.75);
+
+  .brand-en {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.18em;
+    color: #1b468c;
+  }
+
+  .brand-sep {
+    color: #7c8494;
+    font-size: 12px;
+  }
+
+  .brand-cn {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: #262c38;
+  }
+}
+
+.lid-model-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.model-tag {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #464e5e;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.power-led {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #484d57;
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.65),
+    0 1px 0 rgba(255, 255, 255, 0.65);
+  transition: background-color 0.3s ease, box-shadow 0.3s ease;
+
+  &.booting {
+    background: #eab308;
+    box-shadow:
+      0 0 8px rgba(234, 179, 8, 0.8),
+      inset 0 1px 1px rgba(255, 255, 255, 0.6);
+  }
+
+  &.on {
+    background: #22c55e;
+    box-shadow:
+      0 0 8px rgba(34, 197, 94, 0.75),
+      inset 0 1px 1px rgba(255, 255, 255, 0.6);
+  }
+}
+
+/* 烟熏亚克力镜面屏框 */
+.wqx-lens {
+  background: linear-gradient(180deg, #2b303a 0%, #1e222a 100%);
+  border-radius: 12px;
+  padding: 8px 8px 6px;
+  border: 1px solid #161920;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 2px 4px rgba(255, 255, 255, 0.55);
+}
+
+.lcd-cavity {
+  border-radius: 6px;
+  overflow: hidden;
+  background: #000;
+  box-shadow:
+    inset 0 3px 8px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(255, 255, 255, 0.06);
+  line-height: 0;
+}
+
+canvas.emscripten {
+  display: block;
+  border: none;
+  background-color: #111;
+  width: 972px;
+  height: 435px;
+}
+
+/* 屏幕下方 1~9 丝印编号，保持精确对齐 LCD 底部图标 */
+.screen_num {
+  padding-left: 218px;
+  padding-top: 5px;
+  padding-bottom: 1px;
+  display: flex;
+  justify-content: flex-start;
+  gap: 70px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: #a9b2c3;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+/* 翻盖圆柱转轴 */
+.wqx-hinge {
+  height: 22px;
+  display: flex;
+  align-items: center;
+  padding: 0 26px;
+  background: linear-gradient(
+    180deg,
+    #8c929d 0%,
+    #b6bcc6 24%,
+    #e5e8ed 45%,
+    #adb3be 72%,
+    #777d88 100%
+  );
+  border-left: 1px solid #9da3ae;
+  border-right: 1px solid #9da3ae;
+  box-shadow:
+    inset 0 2px 3px rgba(0, 0, 0, 0.25),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.28);
+  position: relative;
+}
+
+.hinge-knuckle {
+  width: 78px;
+  height: 16px;
+  border-radius: 3px;
+  background: linear-gradient(
+    180deg,
+    #7b818c 0%,
+    #c9ced6 35%,
+    #eceff3 50%,
+    #9ea4b0 78%,
+    #666c77 100%
+  );
+  box-shadow:
+    inset 1px 0 1px rgba(255, 255, 255, 0.5),
+    inset -1px 0 1px rgba(0, 0, 0, 0.3),
+    0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+.hinge-bar {
+  flex: 1;
+  height: 4px;
+  margin: 0 14px;
+  border-radius: 2px;
+  background: rgba(28, 32, 40, 0.32);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+/* 下机身：键盘面板 */
+.wqx-deck {
+  background: linear-gradient(180deg, #cfd3da 0%, #c6cbd3 52%, #b7bdc6 100%);
+  border-radius: 10px 10px 24px 24px;
+  padding: 14px 20px 14px;
+  border: 1px solid #a2a8b2;
+  border-top: none;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.62),
+    inset 0 -5px 8px rgba(26, 30, 38, 0.22),
+    inset 2px 0 3px rgba(255, 255, 255, 0.35),
+    inset -2px 0 3px rgba(26, 30, 38, 0.1);
+}
+
+.deck-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 0;
+}
+
+.deck-engraving {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #5b6270;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.deck-groove {
+  width: 64px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(34, 40, 50, 0.22);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+/* ==================== 移动端细节适配 ==================== */
+@media (max-width: 767px) {
+  .stage-topbar {
+    height: 44px;
+    padding: 0 10px;
+  }
+
+  .chip-name {
+    max-width: 110px;
+  }
+
+  .boot-status-text {
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .stage-viewport {
+    padding: 8px;
+  }
 }
 </style>
