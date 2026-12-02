@@ -41,6 +41,13 @@ import {
   type SaveSlotRecord,
   type SaveSlotSummary,
 } from '@/utils/storageDb';
+import {
+  detectFoldableState,
+  subscribeFoldableChanges,
+  type FoldableOverrideMode,
+  type FoldablePosture,
+  type FoldableState,
+} from '@/utils/foldable';
 
 interface RomConfig {
   name: string;
@@ -54,6 +61,7 @@ interface RomConfig {
 const PREF_LAST_ROM = 'wqxsim:lastRomKey';
 const PREF_AUTO_SAVE = 'wqxsim:autoSaveEnabled';
 const PREF_AUTO_LOAD = 'wqxsim:autoLoadState';
+const PREF_FOLDABLE_AUTO = 'wqxsim:foldableAutoAdapt';
 const AUTO_SAVE_INTERVAL_MS = 60_000;
 
 function readBoolPref(key: string, fallback: boolean): boolean {
@@ -220,6 +228,18 @@ const isFitMode = ref(true);
 const autoFitEnabled = ref(true);
 const deviceBaseWidth = ref(1036);
 const deviceBaseHeight = ref(1000);
+const stageVerticalOffsetPx = ref(0);
+
+// 折叠屏设备自适应（外屏展示折叠合盖态，内屏展示上下分屏 / 物理折痕对齐）
+const foldableAutoAdapt = ref(readBoolPref(PREF_FOLDABLE_AUTO, true));
+const foldableOverride = ref<FoldableOverrideMode>('auto');
+const foldableState = ref<FoldableState>(detectFoldableState('auto'));
+let lastAppliedFoldablePosture: FoldablePosture = 'none';
+let unsubscribeFoldable: (() => void) | null = null;
+
+watch(foldableAutoAdapt, (val) => {
+  writePref(PREF_FOLDABLE_AUTO, val ? '1' : '0');
+});
 
 // 机身 3D 折叠 / 展开状态（采用 GPU 合成层 Web Animations API 逐帧插值，不惧 WASM 主线程繁忙或系统减少动态设置）
 const isFolded = ref(false);
@@ -276,9 +296,31 @@ const formattedProgressBytes = computed(() => {
 
 const formattedDownloadSpeed = computed(() => formatSpeed(loadState.speedBytesPerSec));
 
+const isFoldableActive = computed(
+  () => foldableState.value.isFoldable && (foldableAutoAdapt.value || foldableOverride.value !== 'auto')
+);
+const isFoldableOuter = computed(() => isFoldableActive.value && foldableState.value.posture === 'outer');
+const isFoldableInner = computed(
+  () => isFoldableActive.value && (foldableState.value.posture === 'inner' || foldableState.value.posture === 'tabletop')
+);
+const isFoldableTabletop = computed(() => isFoldableActive.value && foldableState.value.posture === 'tabletop');
+const foldableStatusLabel = computed(() => {
+  const st = foldableState.value;
+  if (!st.isFoldable) return '未检测到折叠屏';
+  const name = st.deviceName || '折叠屏';
+  if (st.posture === 'outer') return `${name} · 外屏合盖`;
+  if (st.posture === 'tabletop') return `${name} · 折痕上下屏`;
+  if (st.posture === 'inner') return `${name} · 内屏上下屏`;
+  return name;
+});
+const outerCoverHintText = computed(() =>
+  isFoldableOuter.value ? '展开内屏进入上下屏 · 点击可开盖' : '点击翻开机身'
+);
+
 const zoomSizerStyle = computed(() => ({
   width: `${Math.round(deviceBaseWidth.value * currentZoom.value)}px`,
   height: `${Math.round(deviceBaseHeight.value * currentZoom.value)}px`,
+  transform: stageVerticalOffsetPx.value !== 0 ? `translateY(${stageVerticalOffsetPx.value}px)` : undefined,
 }));
 
 const zoomTransformStyle = computed(() => ({
@@ -534,16 +576,98 @@ function resetZoom() {
   applyZoom(1.0);
 }
 
-// 适应右侧舞台区域缩放
+// 同步折叠屏内外屏与折痕姿态，自动联动文曲星合盖/开盖与上下屏对齐
+function syncFoldablePosture(animate: boolean) {
+  const nextState = detectFoldableState(foldableOverride.value);
+  foldableState.value = nextState;
+
+  const effectivePosture: FoldablePosture =
+    nextState.isFoldable && (foldableAutoAdapt.value || foldableOverride.value !== 'auto')
+      ? nextState.posture
+      : 'none';
+
+  if (effectivePosture !== lastAppliedFoldablePosture) {
+    lastAppliedFoldablePosture = effectivePosture;
+
+    if (effectivePosture === 'outer') {
+      if (animate) {
+        setFolded(true);
+      } else {
+        cancelActiveFoldAnimations(false);
+        isFolded.value = true;
+        isAnimatingFold.value = false;
+        applyFoldFrame(1);
+      }
+    } else if (effectivePosture === 'inner' || effectivePosture === 'tabletop') {
+      if (animate) {
+        setFolded(false);
+      } else {
+        cancelActiveFoldAnimations(false);
+        isFolded.value = false;
+        isAnimatingFold.value = false;
+        applyFoldFrame(0);
+      }
+    }
+  }
+
+  if (isFitMode.value || autoFitEnabled.value) {
+    fitToScreen();
+  }
+}
+
+function setFoldableOverride(mode: FoldableOverrideMode) {
+  foldableOverride.value = mode;
+  syncFoldablePosture(true);
+}
+
+function handleFoldableAutoChange(event: Event) {
+  const target = event.target as HTMLInputElement;
+  foldableAutoAdapt.value = target.checked;
+  if (!target.checked && foldableOverride.value === 'auto') {
+    lastAppliedFoldablePosture = 'none';
+    stageVerticalOffsetPx.value = 0;
+  }
+  syncFoldablePosture(true);
+}
+
+// 适应右侧舞台区域缩放（在折叠屏物理上下分屏模式下自动将转轴对齐至屏幕折痕）
 function fitToScreen() {
   if (!stageViewportRef.value || !deviceRef.value) return;
   measureDeviceBaseSize();
 
-  const padX = isDesktop.value ? 32 : 8;
-  const padY = isDesktop.value ? 24 : 10;
+  const padX = isDesktop.value ? 32 : (isFoldableInner.value ? 6 : 8);
+  const padY = isDesktop.value ? 24 : (isFoldableInner.value ? 6 : 10);
   const availableWidth = Math.max(240, stageViewportRef.value.clientWidth - padX);
   const availableHeight = Math.max(200, stageViewportRef.value.clientHeight - padY);
 
+  const split = foldableState.value.split;
+  if (isFoldableTabletop.value && !isFolded.value && split?.orientation === 'vertical') {
+    const viewportRect = stageViewportRef.value.getBoundingClientRect();
+    const creaseCenterLocalY = split.creaseTop + split.creaseHeight * 0.5 - viewportRect.top;
+    const hingeHeight = 30;
+    const lidH = lidBaseHeight.value;
+    const hingeCenterBaseY = lidH + hingeHeight * 0.5;
+    const deckH = Math.max(240, deviceBaseHeight.value - lidH - hingeHeight);
+
+    const aboveCrease = Math.max(120, creaseCenterLocalY - split.creaseHeight * 0.5 - 6);
+    const belowCrease = Math.max(120, viewportRect.height - (creaseCenterLocalY + split.creaseHeight * 0.5) - 6);
+
+    const widthScale = availableWidth / deviceBaseWidth.value;
+    const topScale = aboveCrease / (lidH + hingeHeight * 0.5);
+    const bottomScale = belowCrease / (deckH + hingeHeight * 0.5);
+    const fitZoom = Math.min(widthScale, topScale, bottomScale, 1.15);
+    applyZoom(fitZoom);
+
+    const scaledDeviceH = deviceBaseHeight.value * currentZoom.value;
+    const defaultTop = (viewportRect.height - scaledDeviceH) * 0.5;
+    const defaultHingeY = defaultTop + hingeCenterBaseY * currentZoom.value;
+    const maxShift = Math.max(0, (viewportRect.height - scaledDeviceH) * 0.5);
+    const rawOffset = creaseCenterLocalY - defaultHingeY;
+    stageVerticalOffsetPx.value = Math.round(Math.max(-maxShift, Math.min(maxShift, rawOffset)));
+    return;
+  }
+
+  stageVerticalOffsetPx.value = 0;
   const widthScale = availableWidth / deviceBaseWidth.value;
   const heightScale = availableHeight / deviceBaseHeight.value;
 
@@ -567,9 +691,7 @@ function handleWindowResize() {
       isSidebarOpen.value = false;
     }
   }
-  if (isFitMode.value || autoFitEnabled.value) {
-    fitToScreen();
-  }
+  syncFoldablePosture(true);
 }
 
 function writeFilesToVfs(FS: any, files: Array<{ path: string; data: Uint8Array }>) {
@@ -1953,6 +2075,9 @@ onMounted(() => {
   window.addEventListener('resize', handleWindowResize);
   window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
   window.addEventListener('appinstalled', handleAppInstalled);
+  unsubscribeFoldable = subscribeFoldableChanges(() => {
+    syncFoldablePosture(true);
+  });
 
   // 定时自动即时存档（仅在运行中且未在进行文件传输时静默保存）
   autoSaveTimer = window.setInterval(() => {
@@ -1977,6 +2102,7 @@ onMounted(() => {
 
   nextTick(() => {
     measureDeviceBaseSize();
+    syncFoldablePosture(false);
     applyFoldFrame(isFolded.value ? 1 : 0);
     fitToScreen();
   });
@@ -1992,6 +2118,8 @@ onUnmounted(() => {
   window.removeEventListener('resize', handleWindowResize);
   window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
   window.removeEventListener('appinstalled', handleAppInstalled);
+  unsubscribeFoldable?.();
+  unsubscribeFoldable = null;
   if (autoSaveTimer !== null) {
     window.clearInterval(autoSaveTimer);
     autoSaveTimer = null;
@@ -2207,6 +2335,50 @@ onUnmounted(() => {
                   <input id="auto-fit" type="checkbox" :checked="autoFitEnabled" @change="handleAutoFitChange" />
                   <span>随窗口大小自动适配</span>
                 </label>
+
+                <div class="foldable-section">
+                  <div class="foldable-section-head">
+                    <span class="field-label">折叠屏自适应</span>
+                    <span class="foldable-badge" :class="{ active: foldableState.isFoldable }">
+                      {{ foldableStatusLabel }}
+                    </span>
+                  </div>
+                  <label class="ui-checkbox">
+                    <input
+                      id="foldable-auto"
+                      type="checkbox"
+                      :checked="foldableAutoAdapt"
+                      @change="handleFoldableAutoChange"
+                    />
+                    <span>外屏自动合盖，内屏自动展开上下屏</span>
+                  </label>
+                  <div class="foldable-segmented" role="group" aria-label="折叠屏形态模式">
+                    <button
+                      type="button"
+                      class="seg-btn"
+                      :class="{ active: foldableOverride === 'auto' }"
+                      @click="setFoldableOverride('auto')"
+                    >
+                      自动检测
+                    </button>
+                    <button
+                      type="button"
+                      class="seg-btn"
+                      :class="{ active: foldableOverride === 'outer' }"
+                      @click="setFoldableOverride('outer')"
+                    >
+                      模拟外屏
+                    </button>
+                    <button
+                      type="button"
+                      class="seg-btn"
+                      :class="{ active: foldableOverride === 'inner' }"
+                      @click="setFoldableOverride('inner')"
+                    >
+                      模拟内屏
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </section>
@@ -2469,7 +2641,12 @@ onUnmounted(() => {
       <div
         ref="stageViewportRef"
         class="stage-viewport"
-        :class="{ 'is-fit-mode': autoFitEnabled }"
+        :class="{
+          'is-fit-mode': autoFitEnabled,
+          'is-foldable-outer': isFoldableOuter,
+          'is-foldable-inner': isFoldableInner && !isFolded,
+          'is-foldable-tabletop': isFoldableTabletop && !isFolded,
+        }"
       >
         <div class="zoom-sizer" :style="zoomSizerStyle">
           <div ref="deviceRef" class="wqx-device" :style="zoomTransformStyle">
@@ -2594,6 +2771,7 @@ onUnmounted(() => {
                       :model-tag="currentRomTag"
                       :folded="isFolded"
                       :animating="isAnimatingFold"
+                      :open-hint-text="outerCoverHintText"
                       @open="setFolded(false)"
                     />
                   </div>
@@ -2644,6 +2822,41 @@ onUnmounted(() => {
               </div>
             </div>
           </div>
+        </div>
+
+        <!-- 折叠屏外屏合盖提示条 / 模拟模式浮动提示（原生 1x 清晰度，不随设备缩放模糊） -->
+        <div
+          v-if="(isFoldableOuter && isFolded && !isAnimatingFold) || foldableOverride !== 'auto'"
+          class="foldable-stage-banner"
+        >
+          <span class="foldable-banner-dot" :class="{ inner: isFoldableInner }"></span>
+          <span class="foldable-banner-text">
+            <template v-if="isFoldableOuter && isFolded">
+              {{ foldableState.deviceName }} · 展开内屏进入上下屏
+            </template>
+            <template v-else-if="foldableOverride === 'inner'">
+              已启用内屏上下屏预览（上屏 LCD / 下屏键盘）
+            </template>
+            <template v-else>
+              {{ foldableStatusLabel }}
+            </template>
+          </span>
+          <button
+            v-if="isFoldableOuter && isFolded"
+            type="button"
+            class="foldable-banner-action"
+            @click="setFolded(false)"
+          >
+            仍要开盖
+          </button>
+          <button
+            v-if="foldableOverride !== 'auto'"
+            type="button"
+            class="foldable-banner-action muted"
+            @click="setFoldableOverride('auto')"
+          >
+            退出模拟
+          </button>
         </div>
       </div>
     </main>
@@ -3227,6 +3440,73 @@ body,
   }
 }
 
+.foldable-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.foldable-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.foldable-badge {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+
+  &.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+}
+
+.foldable-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+
+  .seg-btn {
+    height: 28px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ink-secondary);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+
+    &:hover:not(.active) {
+      color: var(--ink-primary);
+    }
+
+    &.active {
+      background: var(--bg-surface);
+      color: var(--accent);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+  }
+}
+
 .quick-cmd-bar {
   display: flex;
   flex-wrap: wrap;
@@ -3637,6 +3917,7 @@ body,
 }
 
 .stage-viewport {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -3649,11 +3930,94 @@ body,
   &.is-fit-mode {
     overflow: hidden;
   }
+
+  /* 折叠屏内屏上下分屏氛围：上屏区清透亮面 + 中央转轴折痕光影 + 下屏键盘暖灰桌面 */
+  &.is-foldable-inner {
+    background:
+      linear-gradient(
+        180deg,
+        rgba(255, 255, 255, 0.36) 0%,
+        rgba(243, 241, 235, 0.22) 48.8%,
+        rgba(24, 26, 31, 0.06) 50%,
+        rgba(232, 230, 223, 0.42) 51.2%,
+        rgba(222, 219, 210, 0.56) 100%
+      );
+  }
 }
 
 .zoom-sizer {
   position: relative;
   flex-shrink: 0;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.foldable-stage-banner {
+  position: absolute;
+  left: 50%;
+  bottom: max(12px, calc(8px + env(safe-area-inset-bottom)));
+  transform: translateX(-50%);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 20px);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(247, 246, 242, 0.92);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.1);
+  backdrop-filter: blur(8px);
+  font-size: 12px;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.foldable-banner-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #b89c7c;
+  flex-shrink: 0;
+
+  &.inner {
+    background: var(--accent);
+  }
+}
+
+.foldable-banner-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.foldable-banner-action {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid #b7cceb;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background: var(--accent);
+    color: #fff;
+  }
+
+  &.muted {
+    border-color: var(--border-strong);
+    background: var(--bg-surface);
+    color: var(--ink-secondary);
+
+    &:hover {
+      background: var(--bg-subtle);
+      color: var(--ink-primary);
+    }
+  }
 }
 
 /* ==================== 拟物化 NC2600C 风格完整翻盖机身（支持 3D 流畅折叠/展开） ==================== */
