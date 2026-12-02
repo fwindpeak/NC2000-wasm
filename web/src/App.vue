@@ -501,6 +501,12 @@ function closeSidebar() {
   isSidebarOpen.value = false;
 }
 
+// 点击顶部 ROM 标识快捷打开侧边栏并展开 ROM 切换分组
+function openRomPanel() {
+  isSidebarOpen.value = true;
+  openGroups.rom = true;
+}
+
 // 测量设备未缩放时的原始尺寸
 function measureDeviceBaseSize() {
   if (!deviceRef.value) return;
@@ -2337,6 +2343,20 @@ onUnmounted(() => {
         </div>
 
         <footer class="sidebar-footer">
+          <button
+            v-if="deferredInstallPrompt"
+            type="button"
+            class="sidebar-pwa-btn"
+            @click="triggerPwaInstall"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span>安装到桌面 / 主屏幕（支持离线）</span>
+          </button>
           <p class="copyright-notice">
             <strong>ROM 版权声明：</strong>内置 ROM 均收集于网络，版权归 GGV（金远见 / 文曲星）所有，仅供个人学习研究与怀旧体验，严禁用于商业用途；如涉及侵权请联系删除。
           </p>
@@ -2352,19 +2372,22 @@ onUnmounted(() => {
       <header class="stage-topbar">
         <div class="topbar-left">
           <button v-if="!isSidebarOpen || !isDesktop" type="button" class="sidebar-trigger"
-            :aria-expanded="isSidebarOpen" aria-label="打开控制面板" @click="toggleSidebar">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
+            :aria-expanded="isSidebarOpen" aria-label="打开控制面板" title="打开控制面板" @click="toggleSidebar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="3" width="18" height="18" rx="3" />
               <line x1="9" y1="3" x2="9" y2="21" />
             </svg>
-            <span>控制面板</span>
+            <span class="label-desktop">控制面板</span>
+            <span class="label-mobile">菜单</span>
           </button>
 
-          <div class="active-rom-chip" :title="currentRomName">
+          <button type="button" class="active-rom-chip" :title="`${currentRomName}（点击切换 ROM）`"
+            @click="openRomPanel">
             <span class="chip-dot" :class="{ online: isRunning }"></span>
-            <span class="chip-name">{{ currentRomName }}</span>
-          </div>
+            <span class="chip-name chip-name-desktop">{{ currentRomName }}</span>
+            <span class="chip-name chip-name-mobile">{{ currentRomTag }}</span>
+          </button>
         </div>
 
         <div class="topbar-right">
@@ -2380,16 +2403,30 @@ onUnmounted(() => {
             title="保存闪存与 RAM 即时状态到浏览器 IndexedDB (save_all)"
             @click="handleQuickSaveAll"
           >
-            {{ isSaveBusy ? '保存中...' : '即时存档' }}
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+              <polyline points="17 21 17 13 7 13 7 21" />
+              <polyline points="7 3 7 8 15 8" />
+            </svg>
+            <span class="label-desktop">{{ isSaveBusy ? '保存中...' : '即时存档' }}</span>
+            <span class="label-mobile">{{ isSaveBusy ? '保存中' : '存档' }}</span>
           </button>
           <button
             v-if="deferredInstallPrompt"
             type="button"
             class="pwa-install-btn"
             title="将文曲星模拟器安装到桌面或主屏幕（支持离线运行）"
+            aria-label="安装应用"
             @click="triggerPwaInstall"
           >
-            安装应用
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            <span class="label-desktop">安装应用</span>
           </button>
           <button
             type="button"
@@ -2699,11 +2736,27 @@ body,
   height: 100dvh;
   z-index: 1000;
   transform: translateX(-100%);
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-  box-shadow: 12px 0 36px rgba(15, 23, 42, 0.18);
+  visibility: hidden;
+  pointer-events: none;
+  box-shadow: none;
+  border-right-color: transparent;
+  transition:
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.24s ease,
+    border-right-color 0.24s ease,
+    visibility 0s linear 0.24s;
 
   &.open {
     transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+    border-right-color: var(--border-hairline);
+    box-shadow: 8px 0 28px rgba(15, 23, 42, 0.16);
+    transition:
+      transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.24s ease,
+      border-right-color 0.24s ease,
+      visibility 0s linear 0s;
   }
 }
 
@@ -2720,7 +2773,7 @@ body,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
+  padding: max(14px, env(safe-area-inset-top)) 16px 14px;
   border-bottom: 1px solid var(--border-hairline);
   background: var(--bg-surface);
   flex-shrink: 0;
@@ -2800,9 +2853,35 @@ body,
 
 .sidebar-footer {
   flex-shrink: 0;
-  padding: 10px 14px;
+  padding: 10px 14px max(10px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border-hairline);
   background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sidebar-pwa-btn {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #b7cceb;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background: var(--accent);
+    color: #fff;
+  }
 }
 
 .copyright-notice {
@@ -3294,8 +3373,8 @@ body,
 }
 
 .stage-topbar {
-  height: 48px;
-  padding: 0 14px;
+  min-height: calc(48px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 14px 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3303,6 +3382,7 @@ body,
   border-bottom: 1px solid rgba(24, 26, 31, 0.08);
   background: rgba(247, 246, 242, 0.96);
   flex-shrink: 0;
+  overflow: hidden;
 }
 
 .topbar-left,
@@ -3311,6 +3391,19 @@ body,
   align-items: center;
   gap: 8px;
   min-width: 0;
+}
+
+.topbar-left {
+  flex: 1 1 auto;
+}
+
+.topbar-right {
+  flex: 0 0 auto;
+}
+
+.label-mobile,
+.chip-name-mobile {
+  display: none;
 }
 
 .sidebar-trigger {
@@ -3327,6 +3420,8 @@ body,
   gap: 6px;
   cursor: pointer;
   flex-shrink: 0;
+  white-space: nowrap;
+  touch-action: manipulation;
   transition: background-color 0.15s ease, transform 0.1s ease;
 
   &:hover {
@@ -3342,13 +3437,24 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 4px 10px;
+  height: 30px;
+  padding: 0 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.78);
   border: 1px solid var(--border-hairline);
   font-size: 12px;
   color: var(--ink-secondary);
   min-width: 0;
+  max-width: 100%;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background: var(--bg-surface);
+    border-color: var(--border-strong);
+    color: var(--ink-primary);
+  }
 }
 
 .chip-dot {
@@ -3403,8 +3509,13 @@ body,
   color: var(--success);
   font-size: 12px;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
+  touch-action: manipulation;
   transition: background-color 0.15s ease, color 0.15s ease;
 
   &:hover:not(:disabled) {
@@ -3427,8 +3538,13 @@ body,
   color: var(--accent);
   font-size: 12px;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
+  touch-action: manipulation;
   transition: background-color 0.15s ease, color 0.15s ease;
 
   &:hover {
@@ -3451,6 +3567,8 @@ body,
   gap: 5px;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
+  touch-action: manipulation;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
   transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
 
@@ -4337,29 +4455,111 @@ canvas.emscripten {
     inset 0 -1px 0 rgba(255, 255, 255, 0.18);
 }
 
-/* ==================== 移动端细节适配 ==================== */
+/* ==================== 平板与移动端细节适配 ==================== */
+@media (max-width: 900px) {
+  .chip-name {
+    max-width: 140px;
+  }
+}
+
 @media (max-width: 767px) {
   .stage-topbar {
-    height: 44px;
-    padding: 0 10px;
+    min-height: calc(44px + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) 10px 0;
+    gap: 6px;
+  }
+
+  .topbar-left,
+  .topbar-right {
+    gap: 6px;
+  }
+
+  .label-desktop,
+  .chip-name-desktop {
+    display: none;
+  }
+
+  .label-mobile,
+  .chip-name-mobile {
+    display: inline;
+  }
+
+  .sidebar-trigger {
+    height: 30px;
+    padding: 0 8px;
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  .active-rom-chip {
+    height: 30px;
+    padding: 0 8px;
+    gap: 5px;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 600;
   }
 
   .chip-name {
-    max-width: 110px;
+    max-width: 84px;
+  }
+
+  .boot-status {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 11.5px;
   }
 
   .boot-status-text {
-    max-width: 96px;
+    max-width: 86px;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .stage-viewport {
-    padding: 4px;
+  .topbar-save-btn,
+  .topbar-fold-btn {
+    height: 30px;
+    padding: 0 8px;
+    gap: 4px;
+    font-size: 12px;
   }
 
-  .topbar-fold-btn {
-    padding: 0 8px;
+  .pwa-install-btn {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .quick-zoom-bar {
+    display: none;
+  }
+
+  .stage-viewport {
+    padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 359px) {
+  .stage-topbar {
+    padding-left: 8px;
+    padding-right: 8px;
+    gap: 4px;
+  }
+
+  .topbar-left,
+  .topbar-right {
+    gap: 4px;
+  }
+
+  .sidebar-trigger {
+    width: 30px;
+    padding: 0;
+    justify-content: center;
+
+    .label-mobile {
+      display: none;
+    }
   }
 }
 </style>
