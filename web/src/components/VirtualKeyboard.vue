@@ -495,8 +495,8 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
 .virtual-keyboard {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 14px 12px;
+  gap: 11px;
+  padding: 12px 14px 14px;
   width: 100%;
   touch-action: manipulation;
   user-select: none;

@@ -2,6 +2,7 @@
 import { ref, reactive, shallowRef, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import WqxsimModule from '@/generated/wqxsim.js';
 import VirtualKeyboard from '@/components/VirtualKeyboard.vue';
+import LidOuterCover from '@/components/LidOuterCover.vue';
 import FileTransfer from '@/components/FileTransfer.vue';
 import FileManager from '@/components/FileManager.vue';
 import SaveManager from '@/components/SaveManager.vue';
@@ -220,6 +221,19 @@ const autoFitEnabled = ref(true);
 const deviceBaseWidth = ref(1036);
 const deviceBaseHeight = ref(1000);
 
+// 机身 3D 折叠 / 展开状态（采用 GPU 合成层 Web Animations API 逐帧插值，不惧 WASM 主线程繁忙或系统减少动态设置）
+const isFolded = ref(false);
+const isAnimatingFold = ref(false);
+const lidBaseHeight = ref(562);
+let foldProgress = 0; // 0 = 完全展开 (0deg), 1 = 完全合盖 (-180deg)
+let foldAnimStartProgress = 0;
+let foldAnimTargetProgress = 0;
+let foldAnimIsClosing = true;
+let foldAnimDuration = 900;
+let activeFoldAnimations: Animation[] = [];
+const FOLD_CLOSE_DURATION_MS = 900;
+const FOLD_OPEN_DURATION_MS = 940;
+
 const statusText = ref('正在初始化...');
 const showSpinner = ref(true);
 const outputText = ref('');
@@ -235,6 +249,15 @@ let resizeObserver: ResizeObserver | null = null;
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const stageViewportRef = ref<HTMLDivElement | null>(null);
 const deviceRef = ref<HTMLDivElement | null>(null);
+const stage3dRef = ref<HTMLDivElement | null>(null);
+const clamshellRef = ref<HTMLDivElement | null>(null);
+const lidFlipperRef = ref<HTMLDivElement | null>(null);
+const lidShadeRef = ref<HTMLDivElement | null>(null);
+const deckShadowRef = ref<HTMLDivElement | null>(null);
+const hingeSpineRef = ref<HTMLSpanElement | null>(null);
+const hingeBridgeRef = ref<HTMLSpanElement | null>(null);
+const hingeEarLeftRef = ref<HTMLSpanElement | null>(null);
+const hingeEarRightRef = ref<HTMLSpanElement | null>(null);
 const outputRef = ref<HTMLTextAreaElement | null>(null);
 const romUploaderRef = ref<InstanceType<typeof RomUploader> | null>(null);
 const fileManagerRef = ref<InstanceType<typeof FileManager> | null>(null);
@@ -262,6 +285,212 @@ const zoomTransformStyle = computed(() => ({
   transform: `scale(${currentZoom.value})`,
 }));
 
+// 精确三次贝塞尔缓动求值（牛顿迭代），提供自然有阻尼感的机械翻盖手感
+function evalCubicBezier(t: number, x1: number, y1: number, x2: number, y2: number): number {
+  if (t <= 0) return 0;
+  if (t >= 1) return 1;
+  const cx = 3 * x1;
+  const bx = 3 * (x2 - x1) - cx;
+  const ax = 1 - cx - bx;
+  const cy = 3 * y1;
+  const by = 3 * (y2 - y1) - cy;
+  const ay = 1 - cy - by;
+
+  let u = t;
+  for (let i = 0; i < 6; i++) {
+    const x = ((ax * u + bx) * u + cx) * u - t;
+    const dx = (3 * ax * u + 2 * bx) * u + cx;
+    if (Math.abs(x) < 1e-5 || Math.abs(dx) < 1e-6) break;
+    u = Math.min(1, Math.max(0, u - x / dx));
+  }
+  return ((ay * u + by) * u + cy) * u;
+}
+
+// 计算进度 p ∈ [0, 1] 对应的全部 3D 翻盖几何与光影参数
+function computeFoldState(p: number) {
+  const clamped = Math.min(1, Math.max(0, p));
+  const angle = -180 * clamped;
+  const shiftY = -(lidBaseHeight.value * 0.5) * clamped;
+  const lidShade = Math.min(0.54, clamped * 1.12);
+  const deckShadowOpacity = Math.min(1, Math.max(0, (clamped - 0.04) / 0.88));
+  const deckShadowScale = Math.min(1, 0.12 + clamped * 0.96);
+  const backPhase = Math.min(1, Math.max(0, (clamped - 0.48) / 0.52));
+  const sheenX = -56 + backPhase * 96;
+  const sheenPeak = Math.sin(backPhase * Math.PI);
+  const sheenOpacity = backPhase <= 0 ? 0 : Math.min(0.75, 0.28 * backPhase + 0.48 * sheenPeak);
+  const hingeFoldT = Math.min(1, Math.max(0, (clamped - 0.56) / 0.36));
+
+  return {
+    clamped,
+    angle,
+    shiftY,
+    lidShade,
+    deckShadowOpacity,
+    deckShadowScale,
+    sheenX,
+    sheenOpacity,
+    hingeFoldT,
+  };
+}
+
+// 将静态折叠进度 p 写入 CSS 自定义变量（用于初始态、动画收尾与尺寸变化同步）
+function applyFoldFrame(p: number) {
+  const st = computeFoldState(p);
+  foldProgress = st.clamped;
+  const el = stage3dRef.value;
+  if (!el) return;
+
+  el.style.setProperty('--fold-angle', `${st.angle.toFixed(3)}deg`);
+  el.style.setProperty('--fold-shift-y', `${st.shiftY.toFixed(2)}px`);
+  el.style.setProperty('--lid-shade', st.lidShade.toFixed(3));
+  el.style.setProperty('--deck-shadow-opacity', st.deckShadowOpacity.toFixed(3));
+  el.style.setProperty('--deck-shadow-scale', st.deckShadowScale.toFixed(3));
+  el.style.setProperty('--cover-sheen-x', `${st.sheenX.toFixed(2)}%`);
+  el.style.setProperty('--cover-sheen-opacity', st.sheenOpacity.toFixed(3));
+  el.style.setProperty('--hinge-fold-t', st.hingeFoldT.toFixed(3));
+}
+
+function cancelActiveFoldAnimations(captureCurrentProgress = false) {
+  if (captureCurrentProgress && activeFoldAnimations.length > 0) {
+    const primary = activeFoldAnimations[0];
+    const currentTime = typeof primary?.currentTime === 'number' ? primary.currentTime : 0;
+    const rawT = Math.min(1, Math.max(0, currentTime / Math.max(1, foldAnimDuration)));
+    const easedT = foldAnimIsClosing
+      ? evalCubicBezier(rawT, 0.42, 0.02, 0.22, 1.0)
+      : evalCubicBezier(rawT, 0.34, 0.02, 0.22, 1.0);
+    foldProgress = foldAnimStartProgress + (foldAnimTargetProgress - foldAnimStartProgress) * easedT;
+  }
+  for (const anim of activeFoldAnimations) {
+    anim.onfinish = null;
+    anim.cancel();
+  }
+  activeFoldAnimations = [];
+}
+
+// 启动 GPU 合成层多关键帧 3D 翻盖 / 合盖动画（完全在合成线程顺滑播放，支持中途无缝反向）
+function animateFoldTo(targetProgress: number) {
+  cancelActiveFoldAnimations(true);
+
+  const startProgress = foldProgress;
+  const delta = targetProgress - startProgress;
+  if (Math.abs(delta) < 0.001) {
+    applyFoldFrame(targetProgress);
+    isAnimatingFold.value = false;
+    return;
+  }
+
+  const flipperEl = lidFlipperRef.value;
+  const clamshellEl = clamshellRef.value;
+  if (!flipperEl || !clamshellEl || typeof flipperEl.animate !== 'function') {
+    applyFoldFrame(targetProgress);
+    isAnimatingFold.value = false;
+    return;
+  }
+
+  const isClosing = delta > 0;
+  const fullDuration = isClosing ? FOLD_CLOSE_DURATION_MS : FOLD_OPEN_DURATION_MS;
+  const duration = Math.max(260, Math.round(fullDuration * Math.abs(delta)));
+
+  foldAnimStartProgress = startProgress;
+  foldAnimTargetProgress = targetProgress;
+  foldAnimIsClosing = isClosing;
+  foldAnimDuration = duration;
+  isAnimatingFold.value = true;
+
+  // 采样 20 个显式中间关键帧，彻底消除 0°→-180° 矩阵插值歧义，确保 GPU 合成线程流畅划过 -90° 立体视角
+  const STEPS = 20;
+  const lidFrames: Keyframe[] = [];
+  const clamshellFrames: Keyframe[] = [];
+  const lidShadeFrames: Keyframe[] = [];
+  const deckShadowFrames: Keyframe[] = [];
+  const sheenFrames: Keyframe[] = [];
+  const hingeFadeFrames: Keyframe[] = [];
+  const hingeEarFrames: Keyframe[] = [];
+
+  for (let i = 0; i <= STEPS; i++) {
+    const rawT = i / STEPS;
+    const easedT = isClosing
+      ? evalCubicBezier(rawT, 0.42, 0.02, 0.22, 1.0)
+      : evalCubicBezier(rawT, 0.34, 0.02, 0.22, 1.0);
+    const st = computeFoldState(startProgress + delta * easedT);
+
+    lidFrames.push({ offset: rawT, transform: `rotateX(${st.angle.toFixed(3)}deg)` });
+    clamshellFrames.push({ offset: rawT, transform: `translate3d(0, ${st.shiftY.toFixed(2)}px, 0)` });
+    lidShadeFrames.push({ offset: rawT, opacity: st.lidShade });
+    deckShadowFrames.push({
+      offset: rawT,
+      opacity: st.deckShadowOpacity,
+      transform: `scaleY(${st.deckShadowScale.toFixed(3)})`,
+    });
+    sheenFrames.push({
+      offset: rawT,
+      opacity: st.sheenOpacity,
+      transform: `translate3d(${st.sheenX.toFixed(2)}%, 0, 0)`,
+    });
+    hingeFadeFrames.push({ offset: rawT, opacity: 1 - st.hingeFoldT });
+    hingeEarFrames.push({ offset: rawT, transform: `translateY(${(5 * st.hingeFoldT).toFixed(2)}px)` });
+  }
+
+  const timing: KeyframeAnimationOptions = {
+    duration,
+    easing: 'linear',
+    fill: 'forwards',
+  };
+
+  const anims: Animation[] = [];
+  const primaryAnim = flipperEl.animate(lidFrames, timing);
+  anims.push(primaryAnim);
+  anims.push(clamshellEl.animate(clamshellFrames, timing));
+
+  if (lidShadeRef.value) {
+    anims.push(lidShadeRef.value.animate(lidShadeFrames, timing));
+  }
+  if (deckShadowRef.value) {
+    anims.push(deckShadowRef.value.animate(deckShadowFrames, timing));
+  }
+  const coverSheenEl = stage3dRef.value?.querySelector<HTMLElement>('.cover-sheen');
+  if (coverSheenEl) {
+    anims.push(coverSheenEl.animate(sheenFrames, timing));
+  }
+  if (hingeSpineRef.value) {
+    anims.push(hingeSpineRef.value.animate(hingeFadeFrames, timing));
+  }
+  if (hingeBridgeRef.value) {
+    anims.push(hingeBridgeRef.value.animate(hingeFadeFrames, timing));
+  }
+  if (hingeEarLeftRef.value) {
+    anims.push(hingeEarLeftRef.value.animate(hingeEarFrames, timing));
+  }
+  if (hingeEarRightRef.value) {
+    anims.push(hingeEarRightRef.value.animate(hingeEarFrames, timing));
+  }
+
+  activeFoldAnimations = anims;
+
+  primaryAnim.onfinish = () => {
+    if (activeFoldAnimations !== anims) return;
+    applyFoldFrame(targetProgress);
+    for (const anim of anims) {
+      anim.onfinish = null;
+      anim.cancel();
+    }
+    activeFoldAnimations = [];
+    isAnimatingFold.value = false;
+  };
+}
+
+// 切换文曲星机身合盖 / 开盖状态
+function setFolded(nextFolded: boolean) {
+  if (isFolded.value === nextFolded && !isAnimatingFold.value) return;
+  measureDeviceBaseSize();
+  isFolded.value = nextFolded;
+  animateFoldTo(nextFolded ? 1 : 0);
+}
+
+function toggleFold() {
+  setFolded(!isFolded.value);
+}
+
 // 切换侧边栏状态
 function toggleSidebar() {
   isSidebarOpen.value = !isSidebarOpen.value;
@@ -280,6 +509,9 @@ function measureDeviceBaseSize() {
   if (w > 0 && h > 0) {
     deviceBaseWidth.value = w;
     deviceBaseHeight.value = h;
+  }
+  if (lidFlipperRef.value && lidFlipperRef.value.offsetHeight > 0) {
+    lidBaseHeight.value = lidFlipperRef.value.offsetHeight;
   }
 }
 
@@ -1739,6 +1971,7 @@ onMounted(() => {
 
   nextTick(() => {
     measureDeviceBaseSize();
+    applyFoldFrame(isFolded.value ? 1 : 0);
     fitToScreen();
   });
 
@@ -1761,6 +1994,7 @@ onUnmounted(() => {
     window.clearTimeout(passiveFlashTimer);
     passiveFlashTimer = null;
   }
+  cancelActiveFoldAnimations(false);
   resizeObserver?.disconnect();
 });
 </script>
@@ -1958,6 +2192,11 @@ onUnmounted(() => {
                   <button type="button" class="ui-btn subtle" @click="resetZoom">100% 原尺寸</button>
                   <button type="button" class="ui-btn subtle" @click="enableFitMode">适配窗口</button>
                 </div>
+                <div class="zoom-actions">
+                  <button type="button" class="ui-btn subtle" @click="toggleFold">
+                    {{ isFolded ? '翻开文曲星机身' : '合盖折叠机身' }}
+                  </button>
+                </div>
                 <label class="ui-checkbox">
                   <input id="auto-fit" type="checkbox" :checked="autoFitEnabled" @change="handleAutoFitChange" />
                   <span>随窗口大小自动适配</span>
@@ -2152,6 +2391,29 @@ onUnmounted(() => {
           >
             安装应用
           </button>
+          <button
+            type="button"
+            class="topbar-fold-btn"
+            :class="{ folded: isFolded }"
+            :aria-pressed="isFolded"
+            :title="isFolded ? '翻开文曲星机身' : '合盖折叠文曲星'"
+            @click="toggleFold"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <template v-if="isFolded">
+                <rect x="4" y="3" width="16" height="8" rx="1.5" />
+                <rect x="4" y="13" width="16" height="8" rx="1.5" />
+                <line x1="8" y1="11" x2="8" y2="13" />
+                <line x1="16" y1="11" x2="16" y2="13" />
+              </template>
+              <template v-else>
+                <rect x="3" y="6" width="18" height="12" rx="2.5" />
+                <circle cx="9" cy="12" r="2.2" />
+                <line x1="13" y1="12" x2="18.5" y2="12" />
+              </template>
+            </svg>
+            <span>{{ isFolded ? '开盖' : '合盖' }}</span>
+          </button>
           <div class="quick-zoom-bar">
             <button type="button" class="topbar-pill" :class="{ active: autoFitEnabled }" title="自适应当前视口"
               @click="enableFitMode">
@@ -2167,129 +2429,180 @@ onUnmounted(() => {
       </header>
 
       <!-- 模拟器舞台视口 -->
-      <div ref="stageViewportRef" class="stage-viewport">
+      <div
+        ref="stageViewportRef"
+        class="stage-viewport"
+        :class="{ 'is-fit-mode': autoFitEnabled }"
+      >
         <div class="zoom-sizer" :style="zoomSizerStyle">
           <div ref="deviceRef" class="wqx-device" :style="zoomTransformStyle">
-            <!-- 上翻盖：香槟金外框 + 顶部卡扣 + 银灰液晶屏框 + 底部硬件功能条 -->
-            <div class="wqx-lid">
-              <!-- 上盖顶部中央翻盖卡扣（与下机身底部卡扣槽一一对应） -->
-              <div class="lid-latch" aria-hidden="true">
-                <span class="lid-latch-hook"></span>
-                <span class="lid-latch-cavity"></span>
-              </div>
+            <div ref="stage3dRef" class="wqx-stage-3d" :class="{ 'is-folded': isFolded, 'is-animating': isAnimatingFold }">
+              <div ref="clamshellRef" class="wqx-clamshell">
+                <!-- 3D 翻盖总成：围绕下方转轴中心线在 0deg ~ -180deg 逐帧流畅翻转 -->
+                <div
+                  ref="lidFlipperRef"
+                  class="wqx-lid-flipper"
+                  :class="{ 'is-folded': isFolded, 'is-animating': isAnimatingFold }"
+                >
+                  <!-- 上翻盖正面：香槟金外框 + 顶部卡扣 + 银灰液晶屏框 + 底部硬件功能条 -->
+                  <div class="wqx-lid wqx-lid-front">
+                    <!-- 上盖顶部中央翻盖卡扣（点击可快速合盖，与下机身底部卡扣槽一一对应） -->
+                    <button
+                      type="button"
+                      class="lid-latch"
+                      title="点击合盖折叠"
+                      aria-label="点击合盖折叠"
+                      @click="setFolded(true)"
+                    >
+                      <span class="lid-latch-hook"></span>
+                      <span class="lid-latch-cavity"></span>
+                    </button>
 
-              <div class="wqx-lid-inner">
-                <!-- 银灰拉丝内屏框（极窄左右边，严格保持 972x435 画布全宽） -->
-                <div class="wqx-lens">
-                  <div class="lcd-cavity">
-                    <canvas ref="canvasRef" class="emscripten" oncontextmenu="event.preventDefault()" tabindex="-1"
-                      width="972" height="435"></canvas>
+                    <div class="wqx-lid-inner">
+                      <!-- 银灰拉丝内屏框（极窄左右边，严格保持 972x435 画布全宽） -->
+                      <div class="wqx-lens">
+                        <div class="lcd-cavity">
+                          <canvas ref="canvasRef" class="emscripten" oncontextmenu="event.preventDefault()" tabindex="-1"
+                            width="972" height="435"></canvas>
 
-                    <!-- 屏幕内加载进度 HUD（首次启动 / 切换未缓存 ROM 时显示） -->
-                    <div v-if="loadState.active" class="lcd-loading-overlay">
-                      <div class="lcd-loading-card">
-                        <div class="lcd-load-header">
-                          <div class="lcd-load-title-wrap">
-                            <span v-if="loadState.phase !== 'error'" class="lcd-spinner"></span>
-                            <span v-else class="lcd-error-badge">!</span>
-                            <div>
-                              <div class="lcd-load-title">{{ loadState.title }}</div>
-                              <div class="lcd-load-sub">{{ loadState.detail }}</div>
+                          <!-- 屏幕内加载进度 HUD（首次启动 / 切换未缓存 ROM 时显示） -->
+                          <div v-if="loadState.active" class="lcd-loading-overlay">
+                            <div class="lcd-loading-card">
+                              <div class="lcd-load-header">
+                                <div class="lcd-load-title-wrap">
+                                  <span v-if="loadState.phase !== 'error'" class="lcd-spinner"></span>
+                                  <span v-else class="lcd-error-badge">!</span>
+                                  <div>
+                                    <div class="lcd-load-title">{{ loadState.title }}</div>
+                                    <div class="lcd-load-sub">{{ loadState.detail }}</div>
+                                  </div>
+                                </div>
+                                <span v-if="loadState.phase !== 'error'" class="lcd-load-pct">
+                                  {{ loadState.phase === 'wasm' ? '...' : `${loadState.percent}%` }}
+                                </span>
+                              </div>
+
+                              <div v-if="loadState.phase !== 'error'" class="lcd-progress-track">
+                                <div
+                                  class="lcd-progress-fill"
+                                  :class="{ indeterminate: loadState.phase === 'wasm' || loadState.phase === 'decompressing' || loadState.phase === 'writing' }"
+                                  :style="{ width: `${loadState.phase === 'wasm' ? 32 : loadState.percent}%` }"
+                                ></div>
+                              </div>
+
+                              <div v-if="loadState.phase !== 'error'" class="lcd-telemetry">
+                                <span>{{ formattedProgressBytes || '准备连接...' }}</span>
+                                <span class="lcd-telemetry-right">
+                                  <span v-if="formattedDownloadSpeed" class="lcd-speed">{{ formattedDownloadSpeed }}</span>
+                                  <span v-if="loadState.currentFile" class="lcd-file">{{ loadState.currentFile }}</span>
+                                </span>
+                              </div>
+                              <div v-else class="lcd-error-msg">{{ loadState.error }}</div>
+
+                              <div class="lcd-netdisk-banner">
+                                <span>在线 ROM 体积较大（约 10~42 MB），若当前网络下载较慢，建议前往网盘下载完整 ROM 包到本地，直接拖入页面即可离线加载。</span>
+                              </div>
+
+                              <div class="lcd-load-actions">
+                                <button type="button" class="lcd-action-btn primary" @click="openLocalRomUploader">
+                                  改用本地上传 ROM
+                                </button>
+                                <button
+                                  v-if="loadState.phase === 'error'"
+                                  type="button"
+                                  class="lcd-action-btn"
+                                  @click="applyRomChange"
+                                >
+                                  重试在线下载
+                                </button>
+                                <button
+                                  v-if="loadState.canCancel && loadState.phase !== 'error'"
+                                  type="button"
+                                  class="lcd-action-btn"
+                                  @click="cancelActiveDownload"
+                                >
+                                  取消下载
+                                </button>
+                              </div>
+
+                              <div class="lcd-copyright">
+                                版权声明：ROM 收集于网络，版权归 GGV 所有，仅供个人学习研究，请勿用于商业用途。
+                              </div>
                             </div>
                           </div>
-                          <span v-if="loadState.phase !== 'error'" class="lcd-load-pct">
-                            {{ loadState.phase === 'wasm' ? '...' : `${loadState.percent}%` }}
-                          </span>
                         </div>
+                        <div class="screen_num" aria-hidden="true">
+                          <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9]" :key="n">{{ n }}</span>
+                        </div>
+                      </div>
 
-                        <div v-if="loadState.phase !== 'error'" class="lcd-progress-track">
-                          <div
-                            class="lcd-progress-fill"
-                            :class="{ indeterminate: loadState.phase === 'wasm' || loadState.phase === 'decompressing' || loadState.phase === 'writing' }"
-                            :style="{ width: `${loadState.phase === 'wasm' ? 32 : loadState.percent}%` }"
-                          ></div>
-                        </div>
+                      <!-- 上盖底部银色硬件按键区（ON/OFF 与 F1~F4） -->
+                      <VirtualKeyboard :wasmInstance="wasmInstance" section="lid" />
+                    </div>
 
-                        <div v-if="loadState.phase !== 'error'" class="lcd-telemetry">
-                          <span>{{ formattedProgressBytes || '准备连接...' }}</span>
-                          <span class="lcd-telemetry-right">
-                            <span v-if="formattedDownloadSpeed" class="lcd-speed">{{ formattedDownloadSpeed }}</span>
-                            <span v-if="loadState.currentFile" class="lcd-file">{{ loadState.currentFile }}</span>
-                          </span>
-                        </div>
-                        <div v-else class="lcd-error-msg">{{ loadState.error }}</div>
+                    <!-- 合盖翻转时的自然内屏环境遮光层 -->
+                    <div ref="lidShadeRef" class="lid-inner-shade" aria-hidden="true"></div>
+                  </div>
 
-                        <div class="lcd-netdisk-banner">
-                          <span>在线 ROM 体积较大（约 10~42 MB），若当前网络下载较慢，建议前往网盘下载完整 ROM 包到本地，直接拖入页面即可离线加载。</span>
-                        </div>
+                  <!-- 3D 翻盖实体厚度边（翻转掠过 90° 视角时呈现真实香槟金外壳厚度） -->
+                  <div class="wqx-lid-edge wqx-lid-edge-top" aria-hidden="true">
+                    <span class="lid-edge-clasp"></span>
+                  </div>
+                  <div class="wqx-lid-edge wqx-lid-edge-left" aria-hidden="true"></div>
+                  <div class="wqx-lid-edge wqx-lid-edge-right" aria-hidden="true"></div>
 
-                        <div class="lcd-load-actions">
-                          <button type="button" class="lcd-action-btn primary" @click="openLocalRomUploader">
-                            改用本地上传 ROM
-                          </button>
-                          <button
-                            v-if="loadState.phase === 'error'"
-                            type="button"
-                            class="lcd-action-btn"
-                            @click="applyRomChange"
-                          >
-                            重试在线下载
-                          </button>
-                          <button
-                            v-if="loadState.canCancel && loadState.phase !== 'error'"
-                            type="button"
-                            class="lcd-action-btn"
-                            @click="cancelActiveDownload"
-                          >
-                            取消下载
-                          </button>
-                        </div>
+                  <!-- 上翻盖背面：文曲星闭合状态拉丝银灰 + 香槟金外壳 -->
+                  <div class="wqx-lid-back">
+                    <LidOuterCover
+                      :model-tag="currentRomTag"
+                      :folded="isFolded"
+                      :animating="isAnimatingFold"
+                      @open="setFolded(false)"
+                    />
+                  </div>
+                </div>
 
-                        <div class="lcd-copyright">
-                          版权声明：ROM 收集于网络，版权归 GGV 所有，仅供个人学习研究，请勿用于商业用途。
-                        </div>
+                <!-- 翻盖转轴：左右香槟金圆筒铰链 + 珍珠白端帽 + 中央衔接桥 -->
+                <div class="wqx-hinge" aria-hidden="true">
+                  <span ref="hingeSpineRef" class="hinge-spine-plate"></span>
+                  <span ref="hingeEarLeftRef" class="hinge-ear left">
+                    <span class="hinge-cap"></span>
+                    <span class="hinge-knuckle"></span>
+                  </span>
+                  <span ref="hingeBridgeRef" class="hinge-bridge"></span>
+                  <span ref="hingeEarRightRef" class="hinge-ear right">
+                    <span class="hinge-knuckle"></span>
+                    <span class="hinge-cap"></span>
+                  </span>
+                </div>
+
+                <!-- 下机身：珍珠白外壳 + 顶部扬声器拉丝银板 + 舒展键盘区 + 底部卡扣槽 -->
+                <div class="wqx-deck">
+                  <div class="deck-speaker-panel" aria-hidden="true">
+                    <div class="speaker-matrix">
+                      <span v-for="dot in 108" :key="dot" class="speaker-hole"></span>
+                    </div>
+                    <div class="deck-brand-plate">
+                      <span class="plate-url">WQXSIM · WEB EMULATOR</span>
+                      <div class="plate-model-row">
+                        <span class="plate-series">文曲星模拟器</span>
+                        <span class="plate-model">{{ currentRomTag }}</span>
+                        <span class="power-led" :class="{ on: isRunning, booting: showSpinner }" title="运行指示灯"></span>
                       </div>
                     </div>
                   </div>
-                  <div class="screen_num" aria-hidden="true">
-                    <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9]" :key="n">{{ n }}</span>
+
+                  <VirtualKeyboard :wasmInstance="wasmInstance" section="deck" />
+
+                  <!-- 下机身底部中央翻盖卡扣槽（与上盖顶部卡扣精确对齐） -->
+                  <div class="deck-bottom-chin" aria-hidden="true">
+                    <div class="deck-latch-slot">
+                      <span class="deck-latch-recess"></span>
+                    </div>
                   </div>
-                </div>
 
-                <!-- 上盖底部银色硬件按键区（ON/OFF 与 F1~F4） -->
-                <VirtualKeyboard :wasmInstance="wasmInstance" section="lid" />
-              </div>
-            </div>
-
-            <!-- 翻盖转轴：左右香槟金圆筒铰链 + 中央衔接桥 -->
-            <div class="wqx-hinge" aria-hidden="true">
-              <span class="hinge-knuckle left"></span>
-              <span class="hinge-bridge"></span>
-              <span class="hinge-knuckle right"></span>
-            </div>
-
-            <!-- 下机身：珍珠白外壳 + 顶部扬声器拉丝银板 + 舒展键盘区 + 底部卡扣槽 -->
-            <div class="wqx-deck">
-              <div class="deck-speaker-panel" aria-hidden="true">
-                <div class="speaker-matrix">
-                  <span v-for="dot in 108" :key="dot" class="speaker-hole"></span>
-                </div>
-                <div class="deck-brand-plate">
-                  <span class="plate-url">WQXSIM · WEB EMULATOR</span>
-                  <div class="plate-model-row">
-                    <span class="plate-series">文曲星模拟器</span>
-                    <span class="plate-model">{{ currentRomTag }}</span>
-                    <span class="power-led" :class="{ on: isRunning, booting: showSpinner }" title="运行指示灯"></span>
-                  </div>
-                </div>
-              </div>
-
-              <VirtualKeyboard :wasmInstance="wasmInstance" section="deck" />
-
-              <!-- 下机身底部中央翻盖卡扣槽（与上盖顶部卡扣精确对齐） -->
-              <div class="deck-bottom-chin" aria-hidden="true">
-                <div class="deck-latch-slot">
-                  <span class="deck-latch-recess"></span>
+                  <!-- 合盖过程中投射在键盘面上的柔和动态落影 -->
+                  <div ref="deckShadowRef" class="deck-fold-shadow" aria-hidden="true"></div>
                 </div>
               </div>
             </div>
@@ -3124,6 +3437,43 @@ body,
   }
 }
 
+.topbar-fold-btn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #c9b79c;
+  background: linear-gradient(180deg, #faf7f2 0%, #efe8dc 100%);
+  color: #5c4932;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
+
+  &:hover {
+    background: linear-gradient(180deg, #fffdf9 0%, #e7dccb 100%);
+    border-color: #b19874;
+    color: #3f301e;
+  }
+
+  &.folded {
+    background: linear-gradient(180deg, #3264b5 0%, #1b468c 100%);
+    border-color: #163b76;
+    color: #fff;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.25),
+      0 2px 6px rgba(27, 70, 140, 0.25);
+
+    &:hover {
+      background: linear-gradient(180deg, #3b71c9 0%, #2152a3 100%);
+    }
+  }
+}
+
 .quick-zoom-bar {
   display: inline-flex;
   align-items: center;
@@ -3177,6 +3527,10 @@ body,
   justify-content: center;
   padding: 16px;
   -webkit-overflow-scrolling: touch;
+
+  &.is-fit-mode {
+    overflow: hidden;
+  }
 }
 
 .zoom-sizer {
@@ -3184,7 +3538,7 @@ body,
   flex-shrink: 0;
 }
 
-/* ==================== 拟物化 NC2600C 风格完整翻盖机身 ==================== */
+/* ==================== 拟物化 NC2600C 风格完整翻盖机身（支持 3D 流畅折叠/展开） ==================== */
 .wqx-device {
   position: absolute;
   top: 0;
@@ -3192,17 +3546,55 @@ body,
   /* 972px 画布 + 24px LCD 玻璃左右留白 + 24px 银灰屏框 + 16px 外框 = 1036px */
   width: 1036px;
   transform-origin: top left;
-  display: flex;
-  flex-direction: column;
-  /* 使用廉价的 box-shadow 替代 filter: drop-shadow，避免每帧 Canvas 刷新触发全机身双层高斯模糊重绘 */
-  border-radius: 16px 16px 22px 22px;
-  box-shadow:
-    0 22px 42px rgba(24, 28, 38, 0.22),
-    0 6px 14px rgba(24, 28, 38, 0.12);
   user-select: none;
 }
 
-/* 上翻盖：暖香槟金阳极金属外框 + 珍珠银内衬 + 银灰拉丝屏框 */
+.wqx-stage-3d {
+  width: 100%;
+  perspective: 2400px;
+  perspective-origin: 50% 52%;
+  --fold-angle: 0deg;
+  --fold-shift-y: 0px;
+  --lid-shade: 0;
+  --deck-shadow-opacity: 0;
+  --deck-shadow-scale: 0.12;
+  --cover-sheen-x: -56%;
+  --cover-sheen-opacity: 0;
+  --hinge-fold-t: 0;
+}
+
+.wqx-clamshell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  transform-style: preserve-3d;
+  transform: translate3d(0, var(--fold-shift-y, 0px), 0);
+  will-change: transform;
+}
+
+/* 3D 翻盖旋转容器：以正下方转轴中线 (100% + 15px, z = 8px) 为真实物理铰链轴心；自身透传点击事件，交由正/背面显式响应 */
+.wqx-lid-flipper {
+  position: relative;
+  z-index: 12;
+  transform-style: preserve-3d;
+  transform-origin: 50% calc(100% + 15px) 8px;
+  transform: rotateX(var(--fold-angle, 0deg));
+  will-change: transform;
+  pointer-events: none;
+}
+
+/* 闭合静止状态下，桌面端悬停机身给予轻柔的磁吸微掀反馈 */
+@media (hover: hover) {
+  .wqx-lid-flipper.is-folded:not(.is-animating) {
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+
+    &:hover {
+      transform: rotateX(-172deg);
+    }
+  }
+}
+
+/* 上翻盖正面：暖香槟金阳极金属外框 + 珍珠银内衬 + 银灰拉丝屏框 */
 .wqx-lid {
   background: linear-gradient(180deg, #dfd0bc 0%, #cdb598 48%, #ba9e7e 100%);
   border-radius: 16px 16px 6px 6px;
@@ -3213,12 +3605,112 @@ body,
     inset 0 2px 1px rgba(255, 250, 240, 0.85),
     inset 0 -2px 4px rgba(54, 42, 28, 0.18),
     inset 1px 0 0 rgba(255, 248, 236, 0.55),
-    inset -1px 0 0 rgba(255, 248, 236, 0.45);
+    inset -1px 0 0 rgba(255, 248, 236, 0.45),
+    0 18px 36px rgba(24, 28, 38, 0.18),
+    0 4px 10px rgba(24, 28, 38, 0.1);
   position: relative;
   overflow: hidden;
 }
 
-/* 上盖顶部中央翻盖卡扣（香槟金框槽 + 左侧象牙白弹扣舌 + 右侧深凹槽） */
+.wqx-lid-front {
+  transform: translateZ(14px);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  pointer-events: auto;
+
+  .wqx-lid-flipper.is-folded & {
+    pointer-events: none;
+  }
+}
+
+/* 合盖过程中内屏表面随角度实时加深的环境遮光，增强真实立体景深 */
+.lid-inner-shade {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(16, 20, 28, 0.88) 0%, rgba(16, 20, 28, 0.42) 100%);
+  opacity: var(--lid-shade, 0);
+  pointer-events: none;
+  z-index: 8;
+}
+
+/* 上翻盖背面：文曲星闭合态拉丝银灰 + 香槟金外壳（相对正面退后 12px 形成真实壳体厚度，合盖后位于 z = 14px） */
+.wqx-lid-back {
+  position: absolute;
+  inset: 0;
+  transform: translateZ(2px) rotateX(180deg);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  pointer-events: none;
+
+  .wqx-lid-flipper.is-folded & {
+    pointer-events: auto;
+  }
+}
+
+/* 3D 实体外壳侧边厚度（在翻转掠过 -90° 迎面视角时呈现真实香槟金铝壳厚度） */
+.wqx-lid-edge {
+  position: absolute;
+  pointer-events: none;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.wqx-lid-edge-top {
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 12px;
+  border-radius: 3px;
+  transform-origin: top center;
+  transform: translateZ(2px) rotateX(90deg);
+  background: linear-gradient(
+    90deg,
+    #8c7256 0%,
+    #d6c0a4 6%,
+    #e5e2e6 10%,
+    #eceaed 50%,
+    #e5e2e6 90%,
+    #d6c0a4 94%,
+    #8c7256 100%
+  );
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.78),
+    inset 0 -1px 2px rgba(48, 38, 28, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lid-edge-clasp {
+  width: 96px;
+  height: 6px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #b8b5ba 0%, #f4f3f6 55%, #9d99a1 100%);
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.35);
+}
+
+.wqx-lid-edge-left {
+  top: 16px;
+  bottom: 8px;
+  left: 0;
+  width: 12px;
+  transform-origin: left center;
+  transform: translateZ(2px) rotateY(-90deg);
+  background: linear-gradient(180deg, #b99e7e 0%, #dfc9ae 46%, #997e5f 100%);
+}
+
+.wqx-lid-edge-right {
+  top: 16px;
+  bottom: 8px;
+  right: 0;
+  width: 12px;
+  transform-origin: right center;
+  transform: translateZ(2px) rotateY(90deg);
+  background: linear-gradient(180deg, #b99e7e 0%, #dfc9ae 46%, #997e5f 100%);
+}
+
+/* 上盖顶部中央翻盖卡扣（香槟金框槽 + 左侧象牙白弹扣舌 + 右侧深凹槽，支持点击快速合盖） */
 .lid-latch {
   position: absolute;
   top: 0;
@@ -3238,6 +3730,19 @@ body,
   align-items: center;
   gap: 4px;
   z-index: 3;
+  cursor: pointer;
+  transition: filter 0.16s ease, box-shadow 0.16s ease;
+
+  &:hover {
+    filter: brightness(1.06);
+    box-shadow:
+      inset 0 -1px 1px rgba(255, 252, 244, 0.88),
+      0 2px 8px rgba(34, 28, 20, 0.42);
+  }
+
+  &:active {
+    filter: brightness(0.97);
+  }
 }
 
 .lid-latch-hook {
@@ -3543,24 +4048,73 @@ canvas.emscripten {
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
-/* 翻盖转轴：左右香槟金圆筒铰链 + 中央珍珠白衔接桥 */
+/* 翻盖转轴：左右珍珠白端帽 + 香槟金圆筒铰链 + 中央珍珠白衔接桥 */
 .wqx-hinge {
+  position: relative;
+  z-index: 6;
   height: 30px;
   display: flex;
   align-items: center;
-  padding: 0 54px;
+  padding: 0 12px;
+  transform: translateZ(8px);
+}
+
+/* 转轴承托底板：合盖后半段随 --hinge-fold-t 平滑淡出，仅留顶部左右对称双铰链耳 */
+.hinge-spine-plate {
+  position: absolute;
+  inset: 0;
   background: linear-gradient(180deg, #cbc6bc 0%, #ebe9e2 44%, #f4f3ee 66%, #dbd8d0 100%);
   border-left: 1px solid #bdb7ab;
   border-right: 1px solid #bdb7ab;
   box-shadow:
     inset 0 3px 4px rgba(32, 28, 24, 0.22),
     inset 0 -2px 3px rgba(32, 28, 24, 0.12);
+  opacity: calc(1 - var(--hinge-fold-t, 0));
+  pointer-events: none;
+  z-index: 0;
+}
+
+.hinge-ear {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  border-radius: 12px 12px 4px 4px;
+  overflow: hidden;
+  box-shadow: 0 2px 5px rgba(24, 20, 14, 0.24);
+  transform: translateY(calc(5px * var(--hinge-fold-t, 0)));
+}
+
+.hinge-cap {
+  width: 66px;
+  height: 24px;
+  background: linear-gradient(
+    180deg,
+    #dcd9d3 0%,
+    #f9f8f5 32%,
+    #ffffff 52%,
+    #e5e2dc 80%,
+    #beb9b0 100%
+  );
+  border-top: 1px solid #c5c0b7;
+  border-bottom: 1px solid #aba69d;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+
+  .hinge-ear.left & {
+    border-left: 1px solid #beb9b0;
+    border-radius: 12px 0 0 4px;
+  }
+
+  .hinge-ear.right & {
+    border-right: 1px solid #beb9b0;
+    border-radius: 0 12px 4px 0;
+  }
 }
 
 .hinge-knuckle {
-  width: 104px;
-  height: 22px;
-  border-radius: 11px;
+  width: 112px;
+  height: 24px;
   background: linear-gradient(180deg,
       #8e7356 0%,
       #cfb596 26%,
@@ -3570,19 +4124,29 @@ canvas.emscripten {
   border: 1px solid #8a7054;
   box-shadow:
     inset 2px 0 3px rgba(255, 248, 236, 0.55),
-    inset -2px 0 3px rgba(42, 32, 20, 0.3),
-    0 2px 4px rgba(24, 20, 14, 0.28);
+    inset -2px 0 3px rgba(42, 32, 20, 0.3);
+
+  .hinge-ear.left & {
+    border-radius: 0 11px 4px 0;
+  }
+
+  .hinge-ear.right & {
+    border-radius: 11px 0 0 4px;
+  }
 }
 
 .hinge-bridge {
+  position: relative;
+  z-index: 1;
   flex: 1;
   height: 13px;
-  margin: 0 20px;
+  margin: 0 22px;
   border-radius: 6px;
   background: linear-gradient(180deg, #d7d4cc 0%, #efeee9 55%, #faf9f6 100%);
   box-shadow:
     inset 0 2px 3px rgba(30, 34, 42, 0.2),
     0 1px 0 rgba(255, 255, 255, 0.7);
+  opacity: calc(1 - var(--hinge-fold-t, 0));
 }
 
 /* 下机身：珍珠白主体 + 顶部拉丝银扬声器面板 + 舒展键盘区 + 底部卡扣槽 */
@@ -3594,14 +4158,42 @@ canvas.emscripten {
   border-top: none;
   box-shadow:
     inset 0 2px 2px rgba(255, 255, 255, 0.9),
-    inset 0 -6px 10px rgba(32, 34, 40, 0.14);
+    inset 0 -6px 10px rgba(32, 34, 40, 0.14),
+    0 22px 42px rgba(24, 28, 38, 0.22),
+    0 6px 14px rgba(24, 28, 38, 0.12);
   position: relative;
+  z-index: 2;
+  transform: translateZ(2px);
+  overflow: hidden;
+
+  .wqx-stage-3d.is-folded & {
+    pointer-events: none;
+  }
+}
+
+/* 合盖过程中投射在下机身键盘面的逐帧动态落影（随上盖前倾从转轴处向下覆盖键盘） */
+.deck-fold-shadow {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    180deg,
+    rgba(16, 20, 28, 0.62) 0%,
+    rgba(16, 20, 28, 0.42) 55%,
+    rgba(16, 20, 28, 0.18) 86%,
+    rgba(16, 20, 28, 0) 100%
+  );
+  transform-origin: top center;
+  transform: scaleY(var(--deck-shadow-scale, 0.12));
+  opacity: var(--deck-shadow-opacity, 0);
+  pointer-events: none;
+  z-index: 6;
 }
 
 /* 扬声器拉丝银饰板（左侧密集发声孔矩阵 + 右侧哑光蚀刻铭文与指示灯） */
 .deck-speaker-panel {
-  margin: 0 8px 10px;
-  height: 82px;
+  margin: 0 8px 12px;
+  height: 92px;
   padding: 0 32px;
   border-radius: 8px;
   background:
@@ -3705,9 +4297,9 @@ canvas.emscripten {
 
 /* 下机身底部前唇 + 中央翻盖卡扣插槽（与上盖顶部 .lid-latch 92px 精确上下对称） */
 .deck-bottom-chin {
-  height: 26px;
+  height: 32px;
   margin: 2px -10px 0;
-  padding-bottom: 5px;
+  padding-bottom: 6px;
   border-radius: 0 0 21px 21px;
   background: linear-gradient(180deg, rgba(232, 230, 223, 0) 0%, rgba(214, 210, 202, 0.75) 68%, #c7c2b8 100%);
   border-top: 1px solid rgba(255, 255, 255, 0.55);
@@ -3764,6 +4356,10 @@ canvas.emscripten {
 
   .stage-viewport {
     padding: 4px;
+  }
+
+  .topbar-fold-btn {
+    padding: 0 8px;
   }
 }
 </style>
