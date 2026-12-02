@@ -168,8 +168,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { encodeGbk } from '@/utils/gbk';
+import { cloneBytes, putVfsRecord } from '@/utils/storageDb';
 
 const props = defineProps<{
   wasmInstance: any;
@@ -180,6 +181,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'vfs-changed'): void;
+  (e: 'busy-change', busy: boolean): void;
+  (e: 'put-completed', targetName: string): void;
 }>();
 
 const TRANSFER_DIR = '/transfer';
@@ -192,6 +195,10 @@ const isDragging = ref(false);
 const isBusy = ref(false);
 const statusText = ref('');
 const statusType = ref<'info' | 'success' | 'error'>('info');
+
+watch(isBusy, (busy) => {
+  emit('busy-change', busy);
+});
 
 // 新建目录
 const showMkdirBox = ref(false);
@@ -387,7 +394,14 @@ async function executePut() {
     // VFS 中转文件统一用纯 ASCII 路径（保留扩展名供 putx 识别），文曲星目标名会自动转为 GBK
     const stagePath = buildAsciiStagePath('put', selectedExt.value);
     const buffer = await selectedFile.value.arrayBuffer();
-    FS.writeFile(stagePath, new Uint8Array(buffer));
+    const bytes = new Uint8Array(buffer);
+    FS.writeFile(stagePath, bytes);
+    putVfsRecord({
+      path: stagePath,
+      isDir: false,
+      data: bytes,
+      updatedAt: Date.now(),
+    }).catch((err) => console.warn('持久化传输中转文件失败:', err));
 
     setStatus(`正在发送「${targetName}」到文曲星...`, 'info');
     boosted = await enableTransferBoostIfNeeded();
@@ -405,9 +419,10 @@ async function executePut() {
     const result = await waitPromise;
     if (result.ok) {
       setStatus(
-        `${result.message}：「${targetName}」已写入文曲星当前目录（如需持久化请执行 save_flash）。`,
+        `${result.message}：「${targetName}」已写入文曲星当前目录。`,
         'success'
       );
+      emit('put-completed', targetName);
     } else {
       setStatus(result.message, 'error');
     }
@@ -506,6 +521,12 @@ async function executeGet() {
     }
 
     const data = await waitForVfsFile(FS, stagePath, 60000);
+    putVfsRecord({
+      path: stagePath,
+      isDir: false,
+      data: cloneBytes(data),
+      updatedAt: Date.now(),
+    }).catch((err) => console.warn('持久化导出中转文件失败:', err));
     emit('vfs-changed');
 
     if (data.byteLength === 0) {

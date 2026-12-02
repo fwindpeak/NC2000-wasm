@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { ref, reactive, shallowRef, computed, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, reactive, shallowRef, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import WqxsimModule from '@/generated/wqxsim.js';
 import VirtualKeyboard from '@/components/VirtualKeyboard.vue';
 import FileTransfer from '@/components/FileTransfer.vue';
 import FileManager from '@/components/FileManager.vue';
+import SaveManager from '@/components/SaveManager.vue';
 import RomUploader, { type CustomRomPayload } from '@/components/RomUploader.vue';
 import { encodeCommandForWqx } from '@/utils/gbk';
 import {
@@ -13,6 +14,32 @@ import {
   type AssetFileSpec,
   type LoadPhase,
 } from '@/utils/romLoader';
+import {
+  NAND_DIFF_CHUNK_SIZE,
+  applyNandSparseDiff,
+  calculateSaveRecordBytes,
+  cloneBytes,
+  computeNandBaseHashes,
+  computeNandSparseDiff,
+  deleteCustomRom,
+  deleteSaveSlot,
+  deserializeSaveSlot,
+  getAutoSaveId,
+  getCustomRom,
+  getSaveSlot,
+  getStorageUsageStats,
+  hydrateVfsFromDb,
+  listCustomRoms,
+  listSaveSlotsForRom,
+  putCustomRom,
+  putSaveSlot,
+  serializeSaveSlot,
+  type PersistedRomModel,
+  type RomBaseFingerprint,
+  type SaveSlotKind,
+  type SaveSlotRecord,
+  type SaveSlotSummary,
+} from '@/utils/storageDb';
 
 interface RomConfig {
   name: string;
@@ -20,6 +47,30 @@ interface RomConfig {
   sizeLabel: string;
   args: string[];
   files: AssetFileSpec[];
+  isCustom?: boolean;
+}
+
+const PREF_LAST_ROM = 'wqxsim:lastRomKey';
+const PREF_AUTO_SAVE = 'wqxsim:autoSaveEnabled';
+const PREF_AUTO_LOAD = 'wqxsim:autoLoadState';
+const AUTO_SAVE_INTERVAL_MS = 60_000;
+
+function readBoolPref(key: string, fallback: boolean): boolean {
+  try {
+    const val = localStorage.getItem(key);
+    if (val === null) return fallback;
+    return val === '1' || val === 'true';
+  } catch {
+    return fallback;
+  }
+}
+
+function writePref(key: string, val: string) {
+  try {
+    localStorage.setItem(key, val);
+  } catch {
+    // ignore quota / private mode errors
+  }
 }
 
 const DESKTOP_BREAKPOINT = 1024;
@@ -105,9 +156,10 @@ const isDesktop = ref(typeof window !== 'undefined' ? window.innerWidth >= DESKT
 const isSidebarOpen = ref(isDesktop.value);
 
 // 侧边栏分组展开/收起状态
-type GroupKey = 'rom' | 'display' | 'console' | 'transfer' | 'vfs';
+type GroupKey = 'rom' | 'saves' | 'display' | 'console' | 'transfer' | 'vfs';
 const openGroups = reactive<Record<GroupKey, boolean>>({
   rom: true,
+  saves: true,
   display: false,
   console: false,
   transfer: false,
@@ -124,6 +176,28 @@ const loadedRomKeys = reactive(new Set<string>());
 const resourcesReady = ref(false);
 const hasBootedMain = ref(false);
 let activeDownloadController: AbortController | null = null;
+
+// 即时存档与 IndexedDB 持久化状态
+const autoSaveEnabled = ref(readBoolPref(PREF_AUTO_SAVE, true));
+const autoLoadState = ref(readBoolPref(PREF_AUTO_LOAD, true));
+const isSaveBusy = ref(false);
+const isTransferBusy = ref(false);
+const currentRomSlots = ref<SaveSlotSummary[]>([]);
+const saveStatusMessage = ref('');
+const saveStatusType = ref<'info' | 'success' | 'error'>('info');
+const storageHint = ref('');
+const romBaseMetaMap = new Map<string, RomBaseFingerprint>();
+let programmaticSavePending = false;
+let passiveFlashTimer: number | null = null;
+let autoSaveTimer: number | null = null;
+
+watch(autoSaveEnabled, (val) => {
+  writePref(PREF_AUTO_SAVE, val ? '1' : '0');
+});
+
+watch(autoLoadState, (val) => {
+  writePref(PREF_AUTO_LOAD, val ? '1' : '0');
+});
 
 // 加载与下载进度状态（覆盖初始启动与切换 ROM 两种场景）
 const loadState = reactive({
@@ -333,12 +407,663 @@ async function ensureResourcesLoaded(signal?: AbortSignal) {
   resourcesReady.value = true;
 }
 
+interface RomDescriptor {
+  model: PersistedRomModel;
+  romPath: string;
+  vfsPrefix: string;
+  hasNand: boolean;
+}
+
+function parseRomDescriptor(romKey: string): RomDescriptor {
+  const args = romConfigs[romKey]?.args || [];
+  let model: PersistedRomModel = 'nc2000';
+  let romPath = `roms/${romKey}`;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === '--nc2000') model = 'nc2000';
+    else if (arg === '--nc3000') model = 'nc3000';
+    else if (arg === '--nc1020') model = 'nc1020';
+    else if (arg === '--nc1020tw') model = 'nc1020tw';
+    else if (arg === '--pc1000') model = 'pc1000';
+    else if (arg === '--rom' && i + 1 < args.length) {
+      romPath = args[++i] ?? romPath;
+    }
+  }
+  const vfsPrefix = romPath.startsWith('/') ? romPath : `/${romPath}`;
+  return {
+    model,
+    romPath,
+    vfsPrefix,
+    hasNand: model === 'nc2000' || model === 'nc3000',
+  };
+}
+
+function setSaveFeedback(msg: string, type: 'info' | 'success' | 'error' = 'info', autoClearMs = 4500) {
+  saveStatusMessage.value = msg;
+  saveStatusType.value = type;
+  if (autoClearMs > 0) {
+    window.setTimeout(() => {
+      if (saveStatusMessage.value === msg) {
+        saveStatusMessage.value = '';
+      }
+    }, autoClearMs);
+  }
+}
+
+async function refreshSaveSlotsAndStats(romKey = activeRomKey.value) {
+  try {
+    const [slots, stats] = await Promise.all([
+      listSaveSlotsForRom(romKey),
+      getStorageUsageStats(),
+    ]);
+    currentRomSlots.value = slots;
+    const totalPersisted = stats.savesBytes + stats.vfsBytes;
+    const parts: string[] = [];
+    parts.push(`存档 ${stats.savesCount} 个 (${formatBytes(stats.savesBytes)})`);
+    parts.push(`VFS 文件 ${stats.vfsFileCount} 个 (${formatBytes(stats.vfsBytes)})`);
+    if (stats.quotaBytes && stats.quotaBytes > 0) {
+      parts.push(`共 ${formatBytes(totalPersisted)}`);
+    }
+    storageHint.value = parts.join(' · ');
+  } catch (err) {
+    console.warn('刷新存档列表或存储统计失败:', err);
+  }
+}
+
+function hasVfsFile(FS: any, path: string): boolean {
+  try {
+    const stat = FS.stat(path);
+    return FS.isFile(stat.mode);
+  } catch {
+    return false;
+  }
+}
+
+function unlinkIfExists(FS: any, path: string) {
+  try {
+    FS.unlink(path);
+  } catch {
+    // ignore
+  }
+}
+
+function hasStateFileInVfs(romKey: string): boolean {
+  if (!wasmInstance.value) return false;
+  const { vfsPrefix } = parseRomDescriptor(romKey);
+  return hasVfsFile(wasmInstance.value.FS, `${vfsPrefix}.state`);
+}
+
+/** 记录某个 ROM 的原始干净基准（NOR/NAND0 + 16KB 块哈希表，不常驻 33~66MB NAND 副本） */
+function registerRomBaseMeta(
+  romKey: string,
+  files: { nor: Uint8Array; nand0?: Uint8Array; nand?: Uint8Array }
+) {
+  const meta: RomBaseFingerprint = {
+    nandChunkSize: NAND_DIFF_CHUNK_SIZE,
+    baseNor: cloneBytes(files.nor),
+    baseNand0: files.nand0 ? cloneBytes(files.nand0) : undefined,
+  };
+  if (files.nand) {
+    const { hashes, fingerprint } = computeNandBaseHashes(files.nand, NAND_DIFF_CHUNK_SIZE);
+    meta.nandTotalSize = files.nand.byteLength;
+    meta.nandChunkHashes = hashes;
+    meta.nandFingerprint = fingerprint;
+  }
+  romBaseMetaMap.set(romKey, meta);
+}
+
+/** 将一条 SaveSlotRecord 应用到当前已处于原始状态的 VFS ROM 文件上 */
+function applySaveRecordToPristineVfs(FS: any, romKey: string, save: SaveSlotRecord): { hasState: boolean } {
+  const { vfsPrefix, hasNand } = parseRomDescriptor(romKey);
+  const baseMeta = romBaseMetaMap.get(romKey);
+
+  FS.mkdirTree('/roms');
+  FS.writeFile(`${vfsPrefix}.nor`, save.nor);
+
+  if (hasNand) {
+    if (save.nand0) {
+      FS.writeFile(`${vfsPrefix}.nand0`, save.nand0);
+    }
+    if (save.nandFull) {
+      FS.writeFile(`${vfsPrefix}.nand`, save.nandFull);
+    } else if (save.nandDiff && save.nandDiff.length > 0) {
+      if (
+        baseMeta?.nandFingerprint &&
+        save.nandBaseFingerprint &&
+        baseMeta.nandFingerprint !== save.nandBaseFingerprint
+      ) {
+        console.warn(
+          `[Save] NAND 基准指纹不匹配 (${romKey})，跳过 NAND 增量补丁以避免损坏文件系统`
+        );
+      } else if (hasVfsFile(FS, `${vfsPrefix}.nand`)) {
+        const currentNand = cloneBytes(FS.readFile(`${vfsPrefix}.nand`) as Uint8Array);
+        applyNandSparseDiff(currentNand, save.nandDiff, save.nandChunkSize || NAND_DIFF_CHUNK_SIZE);
+        FS.writeFile(`${vfsPrefix}.nand`, currentNand);
+      }
+    }
+  }
+
+  if (save.hasState && save.state && save.state.byteLength > 0) {
+    FS.writeFile(`${vfsPrefix}.state`, save.state);
+    return { hasState: true };
+  }
+  unlinkIfExists(FS, `${vfsPrefix}.state`);
+  return { hasState: false };
+}
+
+/** 将指定 ROM 的 VFS 文件恢复为原始干净基准（用于切换存档槽或恢复出厂） */
+async function restorePristineRomToVfs(romKey: string): Promise<void> {
+  if (!wasmInstance.value) return;
+  const FS = wasmInstance.value.FS;
+  const romConfig = romConfigs[romKey];
+  if (!romConfig) throw new Error('未找到对应的 ROM 配置');
+
+  const { vfsPrefix, hasNand } = parseRomDescriptor(romKey);
+  const baseMeta = romBaseMetaMap.get(romKey);
+
+  FS.mkdirTree('/roms');
+  if (baseMeta?.baseNor) {
+    FS.writeFile(`${vfsPrefix}.nor`, baseMeta.baseNor);
+  }
+  if (hasNand && baseMeta?.baseNand0) {
+    FS.writeFile(`${vfsPrefix}.nand0`, baseMeta.baseNand0);
+  }
+
+  if (hasNand) {
+    if (romConfig.isCustom) {
+      const custom = await getCustomRom(romKey);
+      if (custom?.nand) {
+        FS.writeFile(`${vfsPrefix}.nand`, custom.nand);
+        if (custom.nand0) FS.writeFile(`${vfsPrefix}.nand0`, custom.nand0);
+        FS.writeFile(`${vfsPrefix}.nor`, custom.nor);
+      }
+    } else {
+      const nandSpec = romConfig.files.find((f) => f.vfsPath.endsWith('.nand'));
+      if (nandSpec && nandSpec.url) {
+        const loaded = await downloadAssetsWithProgress([nandSpec]);
+        writeFilesToVfs(FS, loaded);
+      }
+    }
+  }
+
+  unlinkIfExists(FS, `${vfsPrefix}.state`);
+}
+
+/** 首次将某个 ROM 载入 VFS 后，若 IndexedDB 存在自动存档则立即合并还原 */
+async function hydrateAutoSaveIntoVfs(romKey: string): Promise<{ restored: boolean; hasState: boolean }> {
+  if (!wasmInstance.value) return { restored: false, hasState: false };
+  try {
+    const autoSave = await getSaveSlot(getAutoSaveId(romKey));
+    if (!autoSave) {
+      return { restored: false, hasState: false };
+    }
+    const { hasState } = applySaveRecordToPristineVfs(wasmInstance.value.FS, romKey, autoSave);
+    console.log(`[Save] 已从 IndexedDB 恢复 ${romKey} 存档 (hasState=${hasState})`);
+    return { restored: true, hasState };
+  } catch (err) {
+    console.warn(`恢复 ${romKey} 存档失败:`, err);
+    return { restored: false, hasState: false };
+  }
+}
+
+/** 从当前 VFS 读取 .nor/.nand0/.nand/.state 并构造稀疏增量 SaveSlotRecord 写入 IndexedDB */
+async function persistVfsSnapshotToDb(options: {
+  romKey: string;
+  slotId: string;
+  name: string;
+  kind: SaveSlotKind;
+  includeState: boolean;
+}): Promise<SaveSlotRecord> {
+  if (!wasmInstance.value) {
+    throw new Error('WASM 实例未初始化');
+  }
+  const FS = wasmInstance.value.FS;
+  const { romKey, slotId, name, kind, includeState } = options;
+  const { vfsPrefix, hasNand } = parseRomDescriptor(romKey);
+
+  if (!hasVfsFile(FS, `${vfsPrefix}.nor`)) {
+    throw new Error('未找到当前 ROM 的 NOR 闪存文件');
+  }
+
+  const nor = cloneBytes(FS.readFile(`${vfsPrefix}.nor`) as Uint8Array);
+  let nand0: Uint8Array | undefined;
+  let nandDiff: SaveSlotRecord['nandDiff'];
+  let nandTotalSize: number | undefined;
+  let nandChunkSize: number | undefined;
+  let nandBaseFingerprint: string | undefined;
+  let nandFull: Uint8Array | undefined;
+
+  if (hasNand) {
+    if (hasVfsFile(FS, `${vfsPrefix}.nand0`)) {
+      nand0 = cloneBytes(FS.readFile(`${vfsPrefix}.nand0`) as Uint8Array);
+    }
+    if (hasVfsFile(FS, `${vfsPrefix}.nand`)) {
+      const nandView = FS.readFile(`${vfsPrefix}.nand`) as Uint8Array;
+      const baseMeta = romBaseMetaMap.get(romKey);
+      if (baseMeta?.nandChunkHashes && baseMeta.nandFingerprint) {
+        const patches = computeNandSparseDiff(nandView, baseMeta.nandChunkHashes, baseMeta.nandChunkSize);
+        const diffBytes = patches.reduce((sum, p) => sum + p.data.byteLength, 0);
+        if (diffBytes > nandView.byteLength * 0.85) {
+          nandFull = cloneBytes(nandView);
+        } else {
+          nandDiff = patches;
+          nandTotalSize = nandView.byteLength;
+          nandChunkSize = baseMeta.nandChunkSize;
+          nandBaseFingerprint = baseMeta.nandFingerprint;
+        }
+      } else {
+        nandFull = cloneBytes(nandView);
+      }
+    }
+  }
+
+  let state: Uint8Array | undefined;
+  if (includeState && hasVfsFile(FS, `${vfsPrefix}.state`)) {
+    state = cloneBytes(FS.readFile(`${vfsPrefix}.state`) as Uint8Array);
+  } else if (!includeState && slotId === getAutoSaveId(romKey)) {
+    // 仅保存闪存时移除旧的 .state，避免后续误读与新闪存不匹配的陈旧 RAM 状态
+    unlinkIfExists(FS, `${vfsPrefix}.state`);
+  }
+
+  const baseRecord: Omit<SaveSlotRecord, 'storedBytes'> = {
+    id: slotId,
+    romKey,
+    name,
+    kind,
+    hasState: Boolean(includeState && state && state.byteLength > 0),
+    updatedAt: Date.now(),
+    nor,
+    nand0,
+    nandDiff,
+    nandTotalSize,
+    nandChunkSize,
+    nandBaseFingerprint,
+    nandFull,
+    state,
+  };
+
+  const record: SaveSlotRecord = {
+    ...baseRecord,
+    storedBytes: calculateSaveRecordBytes(baseRecord),
+  };
+
+  await putSaveSlot(record);
+  return record;
+}
+
+/** 发送 C++ save_all / save_flash 命令并等待写盘完成，再持久化到 IndexedDB */
+async function captureAndPersistSave(options: {
+  slotId: string;
+  name: string;
+  kind: SaveSlotKind;
+  includeState: boolean;
+  silent?: boolean;
+}): Promise<SaveSlotRecord | null> {
+  if (!wasmInstance.value || !hasBootedMain.value) return null;
+  if (isSaveBusy.value || isTransferBusy.value || loadState.active) return null;
+
+  const romKey = activeRomKey.value;
+  isSaveBusy.value = true;
+  programmaticSavePending = true;
+
+  try {
+    const cmd = options.includeState ? 'save_all' : 'save_flash';
+    const donePromise = new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const timer = window.setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          unsub();
+          reject(new Error(`等待模拟器执行 ${cmd} 超时`));
+        }
+      }, 4500);
+
+      const unsub = onOutput((line) => {
+        if (settled) return;
+        const matched = options.includeState
+          ? /state saved to file .+!!/i.test(line)
+          : /flash saved to file!!/i.test(line);
+        if (matched) {
+          settled = true;
+          window.clearTimeout(timer);
+          unsub();
+          resolve();
+        }
+      });
+    });
+
+    const sent = executeWqxCommand(cmd, false, Boolean(options.silent));
+    if (!sent) {
+      throw new Error('发送保存指令失败');
+    }
+
+    await donePromise;
+
+    const record = await persistVfsSnapshotToDb({
+      romKey,
+      slotId: options.slotId,
+      name: options.name,
+      kind: options.kind,
+      includeState: options.includeState,
+    });
+
+    await refreshSaveSlotsAndStats(romKey);
+    fileManagerRef.value?.refreshCurrentDirectory();
+
+    if (!options.silent) {
+      const modeText = record.hasState ? '即时存档' : '闪存';
+      setSaveFeedback(
+        `已保存${modeText}「${record.name}」(${formatBytes(record.storedBytes)})`,
+        'success'
+      );
+    }
+    return record;
+  } catch (err) {
+    console.error('保存存档失败:', err);
+    if (!options.silent) {
+      setSaveFeedback(`保存失败: ${(err as Error).message}`, 'error', 6000);
+    }
+    return null;
+  } finally {
+    programmaticSavePending = false;
+    isSaveBusy.value = false;
+  }
+}
+
+async function handleQuickSaveAll() {
+  await captureAndPersistSave({
+    slotId: getAutoSaveId(activeRomKey.value),
+    name: '自动存档',
+    kind: 'auto',
+    includeState: true,
+  });
+}
+
+async function handleQuickSaveFlash() {
+  await captureAndPersistSave({
+    slotId: getAutoSaveId(activeRomKey.value),
+    name: '自动闪存',
+    kind: 'auto',
+    includeState: false,
+  });
+}
+
+async function handleCreateNamedSlot(name: string) {
+  const romKey = activeRomKey.value;
+  await captureAndPersistSave({
+    slotId: `slot:${romKey}:${Date.now()}`,
+    name,
+    kind: 'manual',
+    includeState: true,
+  });
+}
+
+async function handleOverwriteSlot(slotId: string) {
+  const existing = currentRomSlots.value.find((s) => s.id === slotId);
+  if (!existing) return;
+  await captureAndPersistSave({
+    slotId: existing.id,
+    name: existing.name,
+    kind: existing.kind,
+    includeState: true,
+  });
+}
+
+async function handleLoadSlot(slotId: string) {
+  if (!wasmInstance.value || !hasBootedMain.value || isSaveBusy.value) return;
+  const romKey = activeRomKey.value;
+  isSaveBusy.value = true;
+  setSaveFeedback('正在还原存档数据...', 'info', 0);
+
+  try {
+    const record = await getSaveSlot(slotId);
+    if (!record) {
+      throw new Error('找不到该存档数据');
+    }
+
+    await restorePristineRomToVfs(romKey);
+    const { hasState } = applySaveRecordToPristineVfs(wasmInstance.value.FS, romKey, record);
+
+    // 同步更新自动存档指向当前读取的快照，避免刷新后又回到旧进度
+    if (record.id !== getAutoSaveId(romKey)) {
+      const clonedAuto: SaveSlotRecord = {
+        ...record,
+        id: getAutoSaveId(romKey),
+        name: '自动存档',
+        kind: 'auto',
+        updatedAt: Date.now(),
+      };
+      await putSaveSlot(clonedAuto);
+    }
+
+    const cmd = hasState ? 'reload_state' : 'reload';
+    executeWqxCommand(cmd, false);
+    await refreshSaveSlotsAndStats(romKey);
+    fileManagerRef.value?.refreshCurrentDirectory();
+    setSaveFeedback(
+      hasState ? `已读取即时存档「${record.name}」` : `已加载闪存「${record.name}」并重启`,
+      'success'
+    );
+  } catch (err) {
+    console.error('读取存档失败:', err);
+    setSaveFeedback(`读档失败: ${(err as Error).message}`, 'error', 6000);
+  } finally {
+    isSaveBusy.value = false;
+  }
+}
+
+async function handleQuickLoadLatest() {
+  const autoSlot = currentRomSlots.value.find((s) => s.kind === 'auto') || currentRomSlots.value[0];
+  if (!autoSlot) {
+    setSaveFeedback('当前机型暂无可读取的存档', 'error');
+    return;
+  }
+  await handleLoadSlot(autoSlot.id);
+}
+
+function handleColdReload() {
+  if (!wasmInstance.value || !hasBootedMain.value) return;
+  executeWqxCommand('reload', false);
+  setSaveFeedback('已执行冷重启（保留已保存的闪存文件，忽略 RAM 状态）', 'info');
+}
+
+async function handleExportSlot(slotId: string) {
+  try {
+    const record = await getSaveSlot(slotId);
+    if (!record) {
+      setSaveFeedback('未找到要导出的存档', 'error');
+      return;
+    }
+    const bytes = serializeSaveSlot(record);
+    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const safeName = `${record.romKey}_${record.name}`.replace(/[\\/:*?"<>|\s]+/g, '_');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${safeName}.wqxsave`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 150);
+    setSaveFeedback(`已导出存档: ${safeName}.wqxsave (${formatBytes(bytes.byteLength)})`, 'success');
+  } catch (err) {
+    console.error('导出存档失败:', err);
+    setSaveFeedback(`导出失败: ${(err as Error).message}`, 'error');
+  }
+}
+
+async function handleDeleteSlot(slotId: string) {
+  try {
+    await deleteSaveSlot(slotId);
+    if (slotId === getAutoSaveId(activeRomKey.value) && wasmInstance.value) {
+      const { vfsPrefix } = parseRomDescriptor(activeRomKey.value);
+      unlinkIfExists(wasmInstance.value.FS, `${vfsPrefix}.state`);
+    }
+    await refreshSaveSlotsAndStats(activeRomKey.value);
+    setSaveFeedback('存档已删除', 'info');
+  } catch (err) {
+    console.error('删除存档失败:', err);
+    setSaveFeedback(`删除失败: ${(err as Error).message}`, 'error');
+  }
+}
+
+async function handleImportSlotFile(file: File) {
+  try {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    const record = deserializeSaveSlot(buf, activeRomKey.value);
+    await putSaveSlot(record);
+    await refreshSaveSlotsAndStats(activeRomKey.value);
+    setSaveFeedback(`已导入存档「${record.name}」，点击「读档」即可载入`, 'success');
+  } catch (err) {
+    console.error('导入存档失败:', err);
+    setSaveFeedback(`导入失败: ${(err as Error).message}`, 'error', 6000);
+  }
+}
+
+async function handleFactoryReset() {
+  if (!wasmInstance.value || !hasBootedMain.value || isSaveBusy.value) return;
+  const romKey = activeRomKey.value;
+  isSaveBusy.value = true;
+  setSaveFeedback('正在恢复原始干净 ROM...', 'info', 0);
+
+  try {
+    await deleteSaveSlot(getAutoSaveId(romKey));
+    await restorePristineRomToVfs(romKey);
+    executeWqxCommand('reload', false);
+    await refreshSaveSlotsAndStats(romKey);
+    fileManagerRef.value?.refreshCurrentDirectory();
+    setSaveFeedback('已恢复出厂 ROM 并冷重启', 'success');
+  } catch (err) {
+    console.error('恢复出厂失败:', err);
+    setSaveFeedback(`恢复失败: ${(err as Error).message}`, 'error', 6000);
+  } finally {
+    isSaveBusy.value = false;
+  }
+}
+
+async function handleTransferPutCompleted() {
+  if (!autoSaveEnabled.value || !hasBootedMain.value) return;
+  // 等待文曲星固件完成文件关闭与复位后自动保存闪存和状态
+  window.setTimeout(() => {
+    if (!isTransferBusy.value && !isSaveBusy.value && hasBootedMain.value) {
+      captureAndPersistSave({
+        slotId: getAutoSaveId(activeRomKey.value),
+        name: '自动存档',
+        kind: 'auto',
+        includeState: true,
+        silent: true,
+      });
+    }
+  }, 600);
+}
+
+/** 当用户在命令行手动执行 save_all / sa / save_flash / sf 时，被动同步到 IndexedDB */
+function handlePassiveSaveStdout(line: string) {
+  if (programmaticSavePending || !hasBootedMain.value || !wasmInstance.value) return;
+
+  if (/state saved to file .+!!/i.test(line)) {
+    if (passiveFlashTimer !== null) {
+      window.clearTimeout(passiveFlashTimer);
+      passiveFlashTimer = null;
+    }
+    const romKey = activeRomKey.value;
+    persistVfsSnapshotToDb({
+      romKey,
+      slotId: getAutoSaveId(romKey),
+      name: '自动存档',
+      kind: 'auto',
+      includeState: true,
+    })
+      .then((rec) => {
+        refreshSaveSlotsAndStats(romKey);
+        fileManagerRef.value?.refreshCurrentDirectory();
+        setSaveFeedback(`命令存档已同步至 IndexedDB (${formatBytes(rec.storedBytes)})`, 'success');
+      })
+      .catch((err) => console.warn('被动同步 save_all 失败:', err));
+    return;
+  }
+
+  if (/flash saved to file!!/i.test(line)) {
+    if (passiveFlashTimer !== null) {
+      window.clearTimeout(passiveFlashTimer);
+    }
+    const romKey = activeRomKey.value;
+    passiveFlashTimer = window.setTimeout(() => {
+      passiveFlashTimer = null;
+      persistVfsSnapshotToDb({
+        romKey,
+        slotId: getAutoSaveId(romKey),
+        name: '自动闪存',
+        kind: 'auto',
+        includeState: false,
+      })
+        .then((rec) => {
+          refreshSaveSlotsAndStats(romKey);
+          fileManagerRef.value?.refreshCurrentDirectory();
+          setSaveFeedback(`闪存改动已同步至 IndexedDB (${formatBytes(rec.storedBytes)})`, 'success');
+        })
+        .catch((err) => console.warn('被动同步 save_flash 失败:', err));
+    }, 80);
+  }
+}
+
+async function triggerBackgroundAutoSave() {
+  if (!autoSaveEnabled.value || !hasBootedMain.value) return;
+  if (isSaveBusy.value || isTransferBusy.value || loadState.active) return;
+  await captureAndPersistSave({
+    slotId: getAutoSaveId(activeRomKey.value),
+    name: '自动存档',
+    kind: 'auto',
+    includeState: true,
+    silent: true,
+  });
+}
+
+function handleVisibilityChange() {
+  if (document.visibilityState === 'hidden') {
+    triggerBackgroundAutoSave();
+  }
+}
+
 async function ensureRomLoaded(romKey: string, canCancel: boolean): Promise<boolean> {
   const romConfig = romConfigs[romKey];
   if (!romConfig) {
     throw new Error('未找到对应的 ROM 配置');
   }
-  if (loadedRomKeys.has(romKey) || romConfig.files.every((f) => !f.url)) {
+  if (loadedRomKeys.has(romKey)) {
+    return true;
+  }
+
+  // 自定义持久化 ROM：从 IndexedDB 加载
+  if (romConfig.isCustom) {
+    const custom = await getCustomRom(romKey);
+    if (!custom) {
+      throw new Error('IndexedDB 中未找到该自定义 ROM 数据，请重新上传');
+    }
+    const FS = wasmInstance.value.FS;
+    const { vfsPrefix } = parseRomDescriptor(romKey);
+    FS.mkdirTree('/roms');
+    FS.writeFile(`${vfsPrefix}.nor`, custom.nor);
+    if (custom.nand && custom.nand0) {
+      FS.writeFile(`${vfsPrefix}.nand`, custom.nand);
+      FS.writeFile(`${vfsPrefix}.nand0`, custom.nand0);
+    }
+    if (custom.rom) {
+      FS.writeFile(`${vfsPrefix}.rom`, custom.rom);
+    }
+    registerRomBaseMeta(romKey, {
+      nor: custom.nor,
+      nand0: custom.nand0,
+      nand: custom.nand,
+    });
+    await hydrateAutoSaveIntoVfs(romKey);
+    loadedRomKeys.add(romKey);
+    return true;
+  }
+
+  if (romConfig.files.every((f) => !f.url)) {
     loadedRomKeys.add(romKey);
     return true;
   }
@@ -353,7 +1078,7 @@ async function ensureRomLoaded(romKey: string, canCancel: boolean): Promise<bool
   loadState.active = true;
   loadState.phase = 'downloading';
   loadState.title = `正在下载 ${romConfig.name}`;
-  loadState.detail = `文件大小约 ${romConfig.sizeLabel}，下载完成后自动缓存至内存`;
+  loadState.detail = `文件大小约 ${romConfig.sizeLabel}，下载完成后自动缓存至本地`;
   loadState.percent = 0;
   loadState.loadedBytes = 0;
   loadState.totalBytes = romConfig.files.reduce((sum, f) => sum + (f.size || 0), 0);
@@ -386,6 +1111,20 @@ async function ensureRomLoaded(romKey: string, canCancel: boolean): Promise<bool
     });
 
     writeFilesToVfs(wasmInstance.value.FS, loadedFiles);
+
+    // 记录原始基准哈希，再尝试从 IndexedDB 恢复该 ROM 的自动存档
+    const norFile = loadedFiles.find((f) => f.path.endsWith('.nor'));
+    const nand0File = loadedFiles.find((f) => f.path.endsWith('.nand0'));
+    const nandFile = loadedFiles.find((f) => f.path.endsWith('.nand'));
+    if (norFile) {
+      registerRomBaseMeta(romKey, {
+        nor: norFile.data,
+        nand0: nand0File?.data,
+        nand: nandFile?.data,
+      });
+    }
+
+    await hydrateAutoSaveIntoVfs(romKey);
     loadedRomKeys.add(romKey);
     return true;
   } catch (err) {
@@ -400,7 +1139,7 @@ async function ensureRomLoaded(romKey: string, canCancel: boolean): Promise<bool
   }
 }
 
-function bootMainWithRom(romKey: string) {
+function bootMainWithRom(romKey: string, loadStateFlag = false) {
   if (!wasmInstance.value || hasBootedMain.value) return;
   const instance = wasmInstance.value;
   try {
@@ -409,13 +1148,20 @@ function bootMainWithRom(romKey: string) {
     console.error('无法获取 send_wqx_cmd 函数:', error);
   }
   const romConfig = romConfigs[romKey] || { args: [] };
+  const launchArgs = loadStateFlag ? [...romConfig.args, '--load-state'] : [...romConfig.args];
   activeRomKey.value = romKey;
+  writePref(PREF_LAST_ROM, romKey);
   hasBootedMain.value = true;
   resetLoadState();
   showSpinner.value = false;
   statusText.value = '';
-  instance.callMain(romConfig.args);
-  console.log('wqxsim 已启动:', romKey);
+  instance.callMain(launchArgs);
+  console.log('wqxsim 已启动:', romKey, loadStateFlag ? '(带即时存档)' : '(冷启动)');
+  if (loadStateFlag) {
+    setSaveFeedback('已自动恢复上次即时存档', 'success');
+  }
+  refreshSaveSlotsAndStats(romKey);
+  fileManagerRef.value?.refreshCurrentDirectory();
   nextTick(() => {
     if (isFitMode.value || autoFitEnabled.value) {
       fitToScreen();
@@ -423,7 +1169,7 @@ function bootMainWithRom(romKey: string) {
   });
 }
 
-// 应用ROM更改（支持按需下载 + 进度展示 + 热切换）
+// 应用ROM更改（支持切换前自动存档 + 按需下载 + 恢复目标 ROM 存档 + 热切换）
 async function applyRomChange() {
   if (!wasmInstance.value) {
     romStatusText.value = 'WASM 模块尚未加载完成，请稍后再试';
@@ -435,6 +1181,18 @@ async function applyRomChange() {
   if (!romConfig) return;
 
   try {
+    // 切换机型前先自动保存当前运行中的 ROM 进度，防止数据丢失
+    if (hasBootedMain.value && autoSaveEnabled.value && activeRomKey.value !== targetKey) {
+      romStatusText.value = '正在保存当前机型进度...';
+      await captureAndPersistSave({
+        slotId: getAutoSaveId(activeRomKey.value),
+        name: '自动存档',
+        kind: 'auto',
+        includeState: true,
+        silent: true,
+      });
+    }
+
     romStatusText.value = loadedRomKeys.has(targetKey)
       ? `正在切换到: ${romConfig.name}...`
       : `正在下载并切换到: ${romConfig.name}（约 ${romConfig.sizeLabel}）...`;
@@ -446,14 +1204,22 @@ async function applyRomChange() {
     const ok = await ensureRomLoaded(targetKey, true);
     if (!ok) return;
 
+    const shouldLoadState = autoLoadState.value && hasStateFileInVfs(targetKey);
+
     if (!hasBootedMain.value) {
-      bootMainWithRom(targetKey);
+      bootMainWithRom(targetKey, shouldLoadState);
     } else {
-      await restartWithNewRom();
+      await restartWithNewRom(targetKey, shouldLoadState);
       activeRomKey.value = targetKey;
+      writePref(PREF_LAST_ROM, targetKey);
       resetLoadState();
       showSpinner.value = false;
       statusText.value = '';
+      await refreshSaveSlotsAndStats(targetKey);
+      fileManagerRef.value?.refreshCurrentDirectory();
+      if (shouldLoadState) {
+        setSaveFeedback(`已恢复「${romConfig.name}」的即时存档`, 'success');
+      }
     }
 
     romStatusText.value = `已切换到: ${romConfig.name}`;
@@ -472,26 +1238,27 @@ async function applyRomChange() {
   }
 }
 
-// 根据 ROM 启动参数构造模拟器热切换命令（如 "load_nc2000 roms/fc42"）
-function buildReloadCommand(args: string[]): string {
-  let cmd = 'load_nc2000';
+// 根据 ROM 启动参数构造模拟器热切换命令（如 "load_nc2000 roms/fc42" 或 "load_state_nc2000 roms/fc42"）
+function buildReloadCommand(args: string[], withState = false): string {
+  let model = 'nc2000';
   let romPath = '';
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
-    if (arg === '--nc2000') cmd = 'load_nc2000';
-    else if (arg === '--nc3000') cmd = 'load_nc3000';
-    else if (arg === '--nc1020') cmd = 'load_nc1020';
-    else if (arg === '--nc1020tw') cmd = 'load_nc1020tw';
-    else if (arg === '--pc1000') cmd = 'load_pc1000';
+    if (arg === '--nc2000') model = 'nc2000';
+    else if (arg === '--nc3000') model = 'nc3000';
+    else if (arg === '--nc1020') model = 'nc1020';
+    else if (arg === '--nc1020tw') model = 'nc1020tw';
+    else if (arg === '--pc1000') model = 'pc1000';
     else if (arg === '--rom' && i + 1 < args.length) {
       romPath = args[++i] ?? '';
     }
   }
+  const cmd = withState ? `load_state_${model}` : `load_${model}`;
   return romPath ? `${cmd} ${romPath}` : cmd;
 }
 
 // 使用新ROM重新启动（通过模拟器内置热切换命令，避免重入 callMain 破坏 Asyncify 栈）
-async function restartWithNewRom() {
+async function restartWithNewRom(targetKey = currentRom.value, withState = false) {
   if (!wasmInstance.value) {
     throw new Error('WASM 实例未初始化');
   }
@@ -500,15 +1267,40 @@ async function restartWithNewRom() {
     pushMessageFunction = wasmInstance.value.cwrap('send_wqx_cmd', null, ['array']);
   }
 
-  const romConfig = romConfigs[currentRom.value];
-  const reloadCmd = buildReloadCommand(romConfig?.args || []);
+  const romConfig = romConfigs[targetKey];
+  const reloadCmd = buildReloadCommand(romConfig?.args || [], withState);
 
   console.log(`使用热切换命令加载新ROM: ${reloadCmd}`);
   pushMessageFunction!(encodeCommandForWqx(reloadCmd));
   console.log('wqxsim 已发送新ROM切换指令。');
 }
 
-// 加载自定义上传的 ROM（支持 NC2000/NC3000/NC1020/NC1020TW/PC1000，且可中断慢速在线下载直接离线启动）
+// 删除已持久化的自定义 ROM
+async function handleDeleteCurrentCustomRom() {
+  const key = currentRom.value;
+  const cfg = romConfigs[key];
+  if (!cfg?.isCustom) return;
+  if (key === activeRomKey.value) {
+    romStatusText.value = '请先切换到其他 ROM 再删除当前自定义 ROM';
+    return;
+  }
+  if (!confirm(`确定删除本地已保存的自定义 ROM「${cfg.name}」及其全部存档吗？`)) {
+    return;
+  }
+  try {
+    await deleteCustomRom(key);
+    delete romConfigs[key];
+    loadedRomKeys.delete(key);
+    romBaseMetaMap.delete(key);
+    currentRom.value = activeRomKey.value;
+    await refreshSaveSlotsAndStats(activeRomKey.value);
+    romStatusText.value = `已删除自定义 ROM: ${cfg.name}`;
+  } catch (err) {
+    romStatusText.value = `删除失败: ${(err as Error).message}`;
+  }
+}
+
+// 加载自定义上传的 ROM（并持久化到 IndexedDB，刷新后无需重传）
 async function handleCustomRomLoad(payload: CustomRomPayload) {
   if (!wasmInstance.value) {
     romStatusText.value = 'WASM 模块尚未加载完成，请稍后再试';
@@ -523,7 +1315,7 @@ async function handleCustomRomLoad(payload: CustomRomPayload) {
     }
 
     const modelLabel = payload.model.toUpperCase();
-    romStatusText.value = `正在写入自定义 ${modelLabel} ROM: ${payload.name}...`;
+    romStatusText.value = `正在写入并持久化自定义 ${modelLabel} ROM: ${payload.name}...`;
     const FS = wasmInstance.value.FS;
     const romKey = `custom_${payload.model}_${Date.now()}`;
     const vfsBase = `/roms/${romKey}`;
@@ -531,9 +1323,13 @@ async function handleCustomRomLoad(payload: CustomRomPayload) {
     let totalSize = payload.nor.size;
 
     FS.mkdirTree('/roms');
-    const norBuf = await payload.nor.arrayBuffer();
-    FS.writeFile(`${vfsBase}.nor`, new Uint8Array(norBuf));
+    const norBytes = new Uint8Array(await payload.nor.arrayBuffer());
+    FS.writeFile(`${vfsBase}.nor`, norBytes);
     files.push({ url: '', vfsPath: `${vfsBase}.nor`, size: payload.nor.size });
+
+    let nandBytes: Uint8Array | undefined;
+    let nand0Bytes: Uint8Array | undefined;
+    let romBytes: Uint8Array | undefined;
 
     if (payload.model === 'nc2000' || payload.model === 'nc3000') {
       if (!payload.nand || !payload.nand0) {
@@ -543,8 +1339,10 @@ async function handleCustomRomLoad(payload: CustomRomPayload) {
         payload.nand.arrayBuffer(),
         payload.nand0.arrayBuffer(),
       ]);
-      FS.writeFile(`${vfsBase}.nand`, new Uint8Array(nandBuf));
-      FS.writeFile(`${vfsBase}.nand0`, new Uint8Array(nand0Buf));
+      nandBytes = new Uint8Array(nandBuf);
+      nand0Bytes = new Uint8Array(nand0Buf);
+      FS.writeFile(`${vfsBase}.nand`, nandBytes);
+      FS.writeFile(`${vfsBase}.nand0`, nand0Bytes);
       totalSize += payload.nand.size + payload.nand0.size;
       files.push(
         { url: '', vfsPath: `${vfsBase}.nand`, size: payload.nand.size },
@@ -554,18 +1352,45 @@ async function handleCustomRomLoad(payload: CustomRomPayload) {
       if (!payload.rom) {
         throw new Error(`${modelLabel} 需要同时提供 .nor 和 .rom 文件`);
       }
-      const romBuf = await payload.rom.arrayBuffer();
-      FS.writeFile(`${vfsBase}.rom`, new Uint8Array(romBuf));
+      romBytes = new Uint8Array(await payload.rom.arrayBuffer());
+      FS.writeFile(`${vfsBase}.rom`, romBytes);
       totalSize += payload.rom.size;
       files.push({ url: '', vfsPath: `${vfsBase}.rom`, size: payload.rom.size });
     }
 
+    const sizeLabel = formatBytes(totalSize);
+    const displayName = `[${modelLabel}] ${payload.name}`;
+
+    // 持久化自定义 ROM 到 IndexedDB，便于下次刷新直接加载与存档
+    try {
+      await putCustomRom({
+        key: romKey,
+        name: displayName,
+        model: payload.model,
+        sizeLabel,
+        createdAt: Date.now(),
+        nor: norBytes,
+        nand: nandBytes,
+        nand0: nand0Bytes,
+        rom: romBytes,
+      });
+    } catch (persistErr) {
+      console.warn('持久化自定义 ROM 到 IndexedDB 失败（本次会话仍可运行）:', persistErr);
+    }
+
+    registerRomBaseMeta(romKey, {
+      nor: norBytes,
+      nand0: nand0Bytes,
+      nand: nandBytes,
+    });
+
     romConfigs[romKey] = {
-      name: `[${modelLabel}] ${payload.name}`,
+      name: displayName,
       tag: modelLabel,
-      sizeLabel: formatBytes(totalSize),
+      sizeLabel,
       args: [`--${payload.model}`, '--rom', `roms/${romKey}`],
       files,
+      isCustom: true,
     };
 
     loadedRomKeys.add(romKey);
@@ -617,7 +1442,7 @@ function blockSdlKeyboardInInputs(event: KeyboardEvent) {
 }
 
 // 统一发送命令到模拟器 C++ 侧
-function executeWqxCommand(rawCmd: string, recordHistory = true): boolean {
+function executeWqxCommand(rawCmd: string, recordHistory = true, silent = false): boolean {
   const command = rawCmd.trim();
   if (!command || !wasmInstance.value) return false;
 
@@ -639,9 +1464,11 @@ function executeWqxCommand(rawCmd: string, recordHistory = true): boolean {
   }
 
   pushMessageFunction!(encodedCmd);
-  appendOutput(`> ${command}`);
+  if (!silent) {
+    appendOutput(`> ${command}`);
+  }
 
-  if (recordHistory) {
+  if (recordHistory && !silent) {
     if (commandHistory.value[commandHistory.value.length - 1] !== command) {
       commandHistory.value.push(command);
       if (commandHistory.value.length > 30) {
@@ -730,6 +1557,7 @@ async function loadAndRun() {
         console.log(...args);
         const line = args.join(' ');
         appendOutput(line);
+        handlePassiveSaveStdout(line);
         outputListeners.forEach((listener) => {
           try {
             listener(line);
@@ -773,7 +1601,42 @@ async function loadAndRun() {
     const instance = await WqxsimModule(Module);
     wasmInstance.value = instance;
 
-    console.log('Wasm 模块已加载，开始按需下载资源与默认 ROM...', instance);
+    console.log('Wasm 模块已加载，开始恢复持久化数据与默认 ROM...', instance);
+
+    // 1. 恢复用户持久化 VFS 文件（/files、/transfer）
+    const restoredCount = await hydrateVfsFromDb(instance.FS);
+    if (restoredCount > 0) {
+      console.log(`[VFS] 已从 IndexedDB 恢复 ${restoredCount} 个用户文件`);
+    }
+
+    // 2. 恢复已上传并持久化到 IndexedDB 的自定义 ROM 列表
+    try {
+      const savedCustomRoms = await listCustomRoms();
+      for (const item of savedCustomRoms) {
+        if (!romConfigs[item.key]) {
+          romConfigs[item.key] = {
+            name: item.name,
+            tag: item.model.toUpperCase(),
+            sizeLabel: item.sizeLabel,
+            args: [`--${item.model}`, '--rom', `roms/${item.key}`],
+            files: [],
+            isCustom: true,
+          };
+        }
+      }
+    } catch (err) {
+      console.warn('恢复自定义 ROM 列表失败:', err);
+    }
+
+    // 3. 记住上次使用的 ROM
+    try {
+      const lastRom = localStorage.getItem(PREF_LAST_ROM);
+      if (lastRom && romConfigs[lastRom]) {
+        currentRom.value = lastRom;
+      }
+    } catch {
+      // ignore
+    }
 
     await ensureResourcesLoaded();
 
@@ -782,7 +1645,8 @@ async function loadAndRun() {
     if (!ok) return;
 
     if (!hasBootedMain.value) {
-      bootMainWithRom(initialRomKey);
+      const shouldLoadState = autoLoadState.value && hasStateFileInVfs(initialRomKey);
+      bootMainWithRom(initialRomKey, shouldLoadState);
     }
   } catch (err) {
     const msg = (err as Error).message || '未知错误';
@@ -847,9 +1711,15 @@ onMounted(() => {
   document.addEventListener('keydown', blockSdlKeyboardInInputs, false);
   document.addEventListener('keyup', blockSdlKeyboardInInputs, false);
   document.addEventListener('keypress', blockSdlKeyboardInInputs, false);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
   window.addEventListener('resize', handleWindowResize);
   window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
   window.addEventListener('appinstalled', handleAppInstalled);
+
+  // 定时自动即时存档（仅在运行中且未在进行文件传输时静默保存）
+  autoSaveTimer = window.setInterval(() => {
+    triggerBackgroundAutoSave();
+  }, AUTO_SAVE_INTERVAL_MS);
 
   // 监听右侧舞台与设备容器尺寸变化，PC 侧边栏展开/收起或窗口缩放时自动精确适配
   if (typeof ResizeObserver !== 'undefined') {
@@ -879,9 +1749,18 @@ onUnmounted(() => {
   document.removeEventListener('keydown', blockSdlKeyboardInInputs, false);
   document.removeEventListener('keyup', blockSdlKeyboardInInputs, false);
   document.removeEventListener('keypress', blockSdlKeyboardInInputs, false);
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
   window.removeEventListener('resize', handleWindowResize);
   window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
   window.removeEventListener('appinstalled', handleAppInstalled);
+  if (autoSaveTimer !== null) {
+    window.clearInterval(autoSaveTimer);
+    autoSaveTimer = null;
+  }
+  if (passiveFlashTimer !== null) {
+    window.clearTimeout(passiveFlashTimer);
+    passiveFlashTimer = null;
+  }
   resizeObserver?.disconnect();
 });
 </script>
@@ -950,12 +1829,22 @@ onUnmounted(() => {
                 <div class="inline-row">
                   <select id="rom-select" v-model="currentRom" class="ui-select">
                     <option v-for="(config, key) in romConfigs" :key="key" :value="key">
-                      {{ config.name }} · {{ loadedRomKeys.has(key) ? '已缓存' : config.sizeLabel }}
+                      {{ config.name }} · {{ config.isCustom ? '本地已存' : (loadedRomKeys.has(key) ? '已缓存' : config.sizeLabel) }}
                     </option>
                   </select>
                   <button type="button" class="ui-btn primary shrink-0" :disabled="!wasmInstance || (loadState.active && loadState.phase !== 'error')"
                     @click="applyRomChange">
                     切换
+                  </button>
+                  <button
+                    v-if="romConfigs[currentRom]?.isCustom"
+                    type="button"
+                    class="ui-btn danger-subtle shrink-0"
+                    :disabled="currentRom === activeRomKey"
+                    :title="currentRom === activeRomKey ? '请先切换到其他 ROM 再删除' : '从本地 IndexedDB 删除此自定义 ROM'"
+                    @click="handleDeleteCurrentCustomRom"
+                  >
+                    删
                   </button>
                 </div>
 
@@ -989,7 +1878,54 @@ onUnmounted(() => {
             </div>
           </section>
 
-          <!-- 分组 2: 显示与缩放 -->
+          <!-- 分组 2: 即时存档与持久化 -->
+          <section class="menu-group" :class="{ expanded: openGroups.saves }">
+            <button type="button" class="group-header" :aria-expanded="openGroups.saves"
+              @click="toggleGroup('saves')">
+              <span class="group-title-wrap">
+                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+                  <polyline points="17 21 17 13 7 13 7 21" />
+                  <polyline points="7 3 7 8 15 8" />
+                </svg>
+                <span class="group-title">即时存档</span>
+              </span>
+              <span class="group-meta">
+                <span class="group-pill">{{ currentRomSlots.length > 0 ? `${currentRomSlots.length} 存档` : 'IndexedDB' }}</span>
+                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </span>
+            </button>
+            <div v-show="openGroups.saves" class="group-body">
+              <SaveManager
+                :is-ready="isRunning"
+                :is-busy="isSaveBusy || isTransferBusy"
+                :current-rom-name="currentRomName"
+                :slots="currentRomSlots"
+                v-model:auto-save-enabled="autoSaveEnabled"
+                v-model:auto-load-state="autoLoadState"
+                :status-message="saveStatusMessage"
+                :status-type="saveStatusType"
+                :storage-hint="storageHint"
+                @quick-save-all="handleQuickSaveAll"
+                @quick-save-flash="handleQuickSaveFlash"
+                @quick-load-latest="handleQuickLoadLatest"
+                @cold-reload="handleColdReload"
+                @create-slot="handleCreateNamedSlot"
+                @load-slot="handleLoadSlot"
+                @overwrite-slot="handleOverwriteSlot"
+                @export-slot="handleExportSlot"
+                @delete-slot="handleDeleteSlot"
+                @import-slot="handleImportSlotFile"
+                @factory-reset="handleFactoryReset"
+              />
+            </div>
+          </section>
+
+          <!-- 分组 3: 显示与缩放 -->
           <section class="menu-group" :class="{ expanded: openGroups.display }">
             <button type="button" class="group-header" :aria-expanded="openGroups.display"
               @click="toggleGroup('display')">
@@ -1055,8 +1991,10 @@ onUnmounted(() => {
                   @click="executeWqxCommand('sync_time')">同步时间</button>
                 <button type="button" class="chip-btn" :disabled="!wasmInstance"
                   @click="executeWqxCommand('warm_reset')">热复位</button>
-                <button type="button" class="chip-btn" :disabled="!wasmInstance"
-                  @click="executeWqxCommand('save_flash')">保存闪存</button>
+                <button type="button" class="chip-btn" :disabled="!wasmInstance || isSaveBusy"
+                  @click="handleQuickSaveAll">即时存档</button>
+                <button type="button" class="chip-btn" :disabled="!wasmInstance || isSaveBusy"
+                  @click="handleQuickSaveFlash">保存闪存</button>
                 <button type="button" class="chip-btn" :disabled="!wasmInstance"
                   @click="executeWqxCommand('speed 1')">1x
                   速度</button>
@@ -1124,7 +2062,9 @@ onUnmounted(() => {
             <div v-show="openGroups.transfer" class="group-body">
               <FileTransfer :wasm-instance="wasmInstance" :wasm-ready="Boolean(wasmInstance)"
                 :send-command="executeWqxCommand" :on-output="onOutput"
-                @vfs-changed="fileManagerRef?.refreshCurrentDirectory()" />
+                @vfs-changed="fileManagerRef?.refreshCurrentDirectory(); refreshSaveSlotsAndStats()"
+                @busy-change="isTransferBusy = $event"
+                @put-completed="handleTransferPutCompleted" />
             </div>
           </section>
 
@@ -1136,10 +2076,10 @@ onUnmounted(() => {
                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
                 </svg>
-                <span class="group-title">虚拟文件系统</span>
+                <span class="group-title">文件空间 (VFS)</span>
               </span>
               <span class="group-meta">
-                <span class="group-pill">VFS</span>
+                <span class="group-pill">持久化</span>
                 <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="6 9 12 15 18 9" />
@@ -1147,7 +2087,12 @@ onUnmounted(() => {
               </span>
             </button>
             <div v-show="openGroups.vfs" class="group-body">
-              <FileManager ref="fileManagerRef" :wasm-instance="wasmInstance" :send-command="executeWqxCommand" />
+              <FileManager
+                ref="fileManagerRef"
+                :wasm-instance="wasmInstance"
+                :send-command="executeWqxCommand"
+                @storage-changed="refreshSaveSlotsAndStats()"
+              />
             </div>
           </section>
         </div>
@@ -1188,6 +2133,16 @@ onUnmounted(() => {
             <span v-show="showSpinner" class="mini-spinner"></span>
             <span class="boot-status-text">{{ statusText }}</span>
           </div>
+          <button
+            v-if="isRunning"
+            type="button"
+            class="topbar-save-btn"
+            :disabled="isSaveBusy || isTransferBusy"
+            title="保存闪存与 RAM 即时状态到浏览器 IndexedDB (save_all)"
+            @click="handleQuickSaveAll"
+          >
+            {{ isSaveBusy ? '保存中...' : '即时存档' }}
+          </button>
           <button
             v-if="deferredInstallPrompt"
             type="button"
@@ -1696,6 +2651,18 @@ body,
     }
   }
 
+  &.danger-subtle {
+    padding: 0 9px;
+    background: #fdecec;
+    color: var(--danger);
+    border-color: #f5c2c0;
+
+    &:hover:not(:disabled) {
+      background: var(--danger);
+      color: #fff;
+    }
+  }
+
   &:active:not(:disabled) {
     transform: translateY(1px);
   }
@@ -2093,6 +3060,30 @@ body,
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+.topbar-save-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #a8d8be;
+  background: #edf7f1;
+  color: var(--success);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover:not(:disabled) {
+    background: var(--success);
+    color: #fff;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
   }
 }
 

@@ -1,12 +1,34 @@
 <template>
     <div class="file-manager">
-        <!-- 路径导航 -->
+        <!-- 受管工作区切换（隐藏 /dev /home /proc /tmp /resource 等系统目录） -->
+        <div class="workspace-tabs">
+            <button
+                v-for="ws in WORKSPACES"
+                :key="ws.root"
+                type="button"
+                class="ws-tab"
+                :class="{ active: activeRoot === ws.root }"
+                @click="switchWorkspace(ws.root)"
+            >
+                <span>{{ ws.label }}</span>
+                <span v-if="ws.persistent" class="ws-dot" title="已持久化到 IndexedDB"></span>
+            </button>
+        </div>
+
+        <div class="workspace-hint">
+            <span class="ws-badge" :class="currentWorkspace.persistent ? 'persistent' : 'readonly'">
+                {{ currentWorkspace.persistent ? 'IndexedDB 持久化' : '仅查看/下载' }}
+            </span>
+            <span class="ws-desc">{{ currentWorkspace.description }}</span>
+        </div>
+
+        <!-- 路径导航（限定在当前工作区内） -->
         <div class="path-navigator">
-            <button @click="navigateTo('/')" class="path-item home">/</button>
-            <template v-for="(segment, index) in currentPathSegments" :key="index">
+            <button @click="navigateTo(activeRoot)" class="path-item home">{{ currentWorkspace.rootLabel }}</button>
+            <template v-for="(segment, index) in relativePathSegments" :key="index">
                 <span class="path-separator">/</span>
-                <button 
-                    @click="navigateTo(buildPath(currentPathSegments, index + 1))" 
+                <button
+                    @click="navigateTo(buildRelativePath(relativePathSegments, index + 1))"
                     class="path-item"
                 >
                     {{ segment }}
@@ -19,18 +41,20 @@
             <button @click="refreshCurrentDirectory" class="toolbar-button" title="刷新">
                 🔄 刷新
             </button>
-            <button @click="createNewDirectory" class="toolbar-button" title="新建目录">
-                📁 新建目录
-            </button>
-            <button @click="triggerFileUpload" class="toolbar-button primary" title="上传文件">
-                📤 上传文件
-            </button>
-            <input 
-                type="file" 
+            <template v-if="currentWorkspace.editable">
+                <button @click="createNewDirectory" class="toolbar-button" title="新建目录">
+                    📁 新建目录
+                </button>
+                <button @click="triggerFileUpload" class="toolbar-button primary" title="上传文件（自动存入 IndexedDB）">
+                    📤 上传文件
+                </button>
+            </template>
+            <input
+                type="file"
                 ref="fileInput"
-                style="display: none;" 
-                multiple 
-                accept="*/*" 
+                style="display: none;"
+                multiple
+                accept="*/*"
                 @change="handleFileUpload"
             >
         </div>
@@ -46,15 +70,15 @@
                     </tr>
                 </thead>
                 <tbody>
-                    <!-- 返回上一级目录 -->
-                    <tr v-if="currentPath !== '/'">
+                    <!-- 返回上一级目录（不超过当前工作区根） -->
+                    <tr v-if="currentPath !== activeRoot">
                         <td colspan="3">
                             <button @click="navigateUp" class="nav-item">
                                 📁 ..
                             </button>
                         </td>
                     </tr>
-                    
+
                     <!-- 目录列表 -->
                     <tr v-for="dir in directories" :key="dir.path" class="dir-item">
                         <td>
@@ -64,42 +88,52 @@
                         </td>
                         <td>-</td>
                         <td>
-                            <button @click="renameItem(dir)" class="action-button" title="重命名">
-                                重命名
-                            </button>
-                            <button @click="deleteDirectory(dir.path)" class="action-button delete" title="删除">
-                                删除
-                            </button>
+                            <template v-if="currentWorkspace.editable">
+                                <button @click="renameItem(dir)" class="action-button" title="重命名">
+                                    重命名
+                                </button>
+                                <button @click="deleteDirectory(dir.path)" class="action-button delete" title="删除">
+                                    删除
+                                </button>
+                            </template>
+                            <span v-else class="muted-cell">-</span>
                         </td>
                     </tr>
-                    
+
                     <!-- 文件列表 -->
                     <tr v-for="file in files" :key="file.path" class="file-item">
-                        <td>{{ file.name }}</td>
-                        <td>{{ formatFileSize(file.size || 0) }}</td>
+                        <td class="file-name-cell" :title="file.name">{{ file.name }}</td>
+                        <td class="file-size-cell">{{ formatFileSize(file.size || 0) }}</td>
                         <td>
-                            <button v-if="sendCommand" @click="putFileToWqx(file)" class="action-button primary-action" title="发送到文曲星当前目录 (put)">
+                            <button
+                                v-if="sendCommand && currentWorkspace.editable"
+                                @click="putFileToWqx(file)"
+                                class="action-button primary-action"
+                                title="发送到文曲星当前目录 (put)"
+                            >
                                 传到文曲星
                             </button>
                             <button @click="downloadFile(file)" class="action-button" title="下载到本地">
                                 下载
                             </button>
-                            <button @click="renameItem(file)" class="action-button" title="重命名">
-                                重命名
-                            </button>
-                            <button @click="deleteFile(file.path)" class="action-button delete" title="删除">
-                                删除
-                            </button>
-                            <button @click="moveItem(file)" class="action-button" title="移动">
-                                移动
-                            </button>
+                            <template v-if="currentWorkspace.editable">
+                                <button @click="renameItem(file)" class="action-button" title="重命名">
+                                    重命名
+                                </button>
+                                <button @click="moveItem(file)" class="action-button" title="移动">
+                                    移动
+                                </button>
+                                <button @click="deleteFile(file.path)" class="action-button delete" title="删除">
+                                    删除
+                                </button>
+                            </template>
                         </td>
                     </tr>
                 </tbody>
             </table>
-            
-            <div v-if="directories.length === 0 && files.length === 0 && currentPath !== '/loading'" class="empty-message">
-                目录为空
+
+            <div v-if="directories.length === 0 && files.length === 0" class="empty-message">
+                {{ currentWorkspace.emptyHint }}
             </div>
         </div>
 
@@ -110,9 +144,9 @@
         <div v-if="showRenameDialog" class="modal-overlay" @click="closeRenameDialog">
             <div class="modal-content" @click.stop>
                 <h4>重命名 {{ renamingItem?.name }}</h4>
-                <input 
-                    v-model="newName" 
-                    type="text" 
+                <input
+                    v-model="newName"
+                    type="text"
                     class="rename-input"
                     @keyup.enter="confirmRename"
                     ref="renameInput"
@@ -128,9 +162,9 @@
         <div v-if="showCreateDirDialog" class="modal-overlay" @click="closeCreateDirDialog">
             <div class="modal-content" @click.stop>
                 <h4>新建目录</h4>
-                <input 
-                    v-model="newDirName" 
-                    type="text" 
+                <input
+                    v-model="newDirName"
+                    type="text"
                     class="rename-input"
                     @keyup.enter="confirmCreateDir"
                     ref="newDirInput"
@@ -143,41 +177,62 @@
             </div>
         </div>
 
-        <!-- 移动对话框 -->
+        <!-- 移动对话框（仅限受管持久化目录 /files 与 /transfer） -->
         <div v-if="showMoveDialog" class="modal-overlay" @click="closeMoveDialog">
             <div class="modal-content move-modal" @click.stop>
                 <h4>移动 {{ movingItem?.name }}</h4>
                 <div class="move-dialog-content">
+                    <div class="move-root-switcher">
+                        <button
+                            type="button"
+                            class="ws-tab"
+                            :class="{ active: movePath.startsWith('/files') }"
+                            @click="navigateMoveTo('/files')"
+                        >
+                            我的文件 (/files)
+                        </button>
+                        <button
+                            type="button"
+                            class="ws-tab"
+                            :class="{ active: movePath.startsWith('/transfer') }"
+                            @click="navigateMoveTo('/transfer')"
+                        >
+                            传输中转 (/transfer)
+                        </button>
+                    </div>
+
                     <div class="path-navigator">
-                        <button @click="navigateMoveTo('/')" class="path-item home">/</button>
-                        <template v-for="(segment, index) in movePathSegments" :key="index">
+                        <button @click="navigateMoveTo(moveRoot)" class="path-item home">{{ moveRoot }}</button>
+                        <template v-for="(segment, index) in moveRelativeSegments" :key="index">
                             <span class="path-separator">/</span>
-                            <button 
-                                @click="navigateMoveTo(buildPath(movePathSegments, index + 1))" 
+                            <button
+                                @click="navigateMoveTo(buildMoveRelativePath(moveRelativeSegments, index + 1))"
                                 class="path-item"
                             >
                                 {{ segment }}
                             </button>
                         </template>
                     </div>
-                    
+
                     <div class="move-directories">
-                        <!-- 返回上一级目录 -->
-                        <button v-if="movePath !== '/'" @click="navigateMoveUp" class="nav-item">
+                        <button v-if="movePath !== moveRoot" @click="navigateMoveUp" class="nav-item">
                             📁 ..
                         </button>
-                        
-                        <!-- 目录列表 -->
-                        <button 
-                            v-for="dir in moveDirectories" 
-                            :key="dir.path" 
-                            @click="navigateMoveTo(dir.path)" 
+
+                        <button
+                            v-for="dir in moveDirectories"
+                            :key="dir.path"
+                            @click="navigateMoveTo(dir.path)"
                             class="nav-item"
                         >
                             📁 {{ dir.name }}
                         </button>
+
+                        <div v-if="moveDirectories.length === 0 && movePath === moveRoot" class="empty-sub">
+                            无子目录，可直接移动到当前目录
+                        </div>
                     </div>
-                    
+
                     <div class="modal-buttons">
                         <button @click="closeMoveDialog" class="modal-button secondary">取消</button>
                         <button @click="confirmMove" class="modal-button primary">移动到此处</button>
@@ -189,7 +244,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick, watch } from 'vue'
+import { ref, computed, nextTick, watch } from 'vue';
+import {
+    cloneBytes,
+    deleteVfsPathPrefix,
+    isPersistentVfsPath,
+    putVfsRecord,
+    syncVfsSubtreeToDb,
+} from '@/utils/storageDb';
 
 interface FileSystemItem {
     path: string;
@@ -198,13 +260,57 @@ interface FileSystemItem {
     isDirectory?: boolean;
 }
 
+interface WorkspaceSpec {
+    root: '/files' | '/transfer' | '/roms';
+    label: string;
+    rootLabel: string;
+    persistent: boolean;
+    editable: boolean;
+    description: string;
+    emptyHint: string;
+}
+
+const WORKSPACES: WorkspaceSpec[] = [
+    {
+        root: '/files',
+        label: '我的文件',
+        rootLabel: '/files',
+        persistent: true,
+        editable: true,
+        description: '上传的程序与文档自动保存，刷新页面不丢失',
+        emptyHint: '暂无文件，点击上方「上传文件」保存常用 .lav / .bas / .bin',
+    },
+    {
+        root: '/transfer',
+        label: '传输中转',
+        rootLabel: '/transfer',
+        persistent: true,
+        editable: true,
+        description: 'put / get 中转文件自动持久化保存',
+        emptyHint: '暂无中转文件，使用「文曲星文件传输」后会出现在此处',
+    },
+    {
+        root: '/roms',
+        label: 'ROM 镜像',
+        rootLabel: '/roms',
+        persistent: false,
+        editable: false,
+        description: '当前已载入的 .nor / .nand / .state，支持下载给桌面版使用',
+        emptyHint: '尚未加载 ROM 文件',
+    },
+];
+
 const props = defineProps<{
     wasmInstance: any;
     sendCommand?: (cmd: string) => boolean;
-}>()
+}>();
 
-// 当前路径和内容
-const currentPath = ref('/');
+const emit = defineEmits<{
+    (e: 'storage-changed'): void;
+}>();
+
+const activeRoot = ref<WorkspaceSpec['root']>('/files');
+const currentPath = ref<string>('/files');
 const files = ref<FileSystemItem[]>([]);
 const directories = ref<FileSystemItem[]>([]);
 const statusMessage = ref('');
@@ -219,7 +325,7 @@ const newName = ref('');
 const newDirName = ref('');
 
 // 移动对话框相关
-const movePath = ref('/');
+const movePath = ref('/files');
 const moveDirectories = ref<FileSystemItem[]>([]);
 
 // 引用
@@ -227,56 +333,119 @@ const fileInput = ref<HTMLInputElement | null>(null);
 const renameInput = ref<HTMLInputElement | null>(null);
 const newDirInput = ref<HTMLInputElement | null>(null);
 
-// 计算当前路径的分段
-const currentPathSegments = computed(() => {
-    if (currentPath.value === '/') return [];
-    return currentPath.value.split('/').filter(Boolean);
+const currentWorkspace = computed<WorkspaceSpec>(() => {
+    return WORKSPACES.find((w) => w.root === activeRoot.value) || WORKSPACES[0]!;
 });
 
-// 计算移动对话框中的路径分段
-const movePathSegments = computed(() => {
-    if (movePath.value === '/') return [];
-    return movePath.value.split('/').filter(Boolean);
+const relativePathSegments = computed(() => {
+    const root = activeRoot.value;
+    if (currentPath.value === root) return [];
+    const sub = currentPath.value.startsWith(`${root}/`)
+        ? currentPath.value.slice(root.length + 1)
+        : '';
+    return sub.split('/').filter(Boolean);
 });
 
-// 构建路径
-function buildPath(segments: string[], length: number): string {
-    if (length === 0) return '/';
-    return '/' + segments.slice(0, length).join('/');
+const moveRoot = computed(() => (movePath.value.startsWith('/transfer') ? '/transfer' : '/files'));
+
+const moveRelativeSegments = computed(() => {
+    const root = moveRoot.value;
+    if (movePath.value === root) return [];
+    const sub = movePath.value.startsWith(`${root}/`)
+        ? movePath.value.slice(root.length + 1)
+        : '';
+    return sub.split('/').filter(Boolean);
+});
+
+function buildRelativePath(segments: string[], length: number): string {
+    if (length === 0) return activeRoot.value;
+    return `${activeRoot.value}/${segments.slice(0, length).join('/')}`;
+}
+
+function buildMoveRelativePath(segments: string[], length: number): string {
+    if (length === 0) return moveRoot.value;
+    return `${moveRoot.value}/${segments.slice(0, length).join('/')}`;
+}
+
+function isAllowedPath(path: string): boolean {
+    return WORKSPACES.some((ws) => path === ws.root || path.startsWith(`${ws.root}/`));
+}
+
+function ensureManagedRoots(FS: any) {
+    try {
+        FS.mkdirTree('/files');
+        FS.mkdirTree('/transfer');
+        FS.mkdirTree('/roms');
+    } catch {
+        // ignore
+    }
+}
+
+function switchWorkspace(root: WorkspaceSpec['root']) {
+    activeRoot.value = root;
+    currentPath.value = root;
+    loadCurrentDirectory();
+}
+
+function showTransientStatus(msg: string, durationMs = 3000) {
+    statusMessage.value = msg;
+    if (durationMs > 0) {
+        setTimeout(() => {
+            if (statusMessage.value === msg) {
+                statusMessage.value = '';
+            }
+        }, durationMs);
+    }
+}
+
+// 递归删除目录（Emscripten FS.rmdir 不支持 recursive 选项）
+function removeDirRecursive(FS: any, dirPath: string) {
+    const entries: string[] = FS.readdir(dirPath);
+    for (const entry of entries) {
+        if (entry === '.' || entry === '..') continue;
+        const childPath = `${dirPath}/${entry}`;
+        const stat = FS.stat(childPath);
+        if (FS.isDir(stat.mode)) {
+            removeDirRecursive(FS, childPath);
+        } else {
+            FS.unlink(childPath);
+        }
+    }
+    FS.rmdir(dirPath);
 }
 
 // 加载当前目录内容
 function loadCurrentDirectory() {
     if (!props.wasmInstance) {
-        statusMessage.value = 'WASM实例未初始化，无法访问文件系统';
+        statusMessage.value = 'WASM 实例未初始化，无法访问文件系统';
         return;
     }
 
     const FS = props.wasmInstance.FS;
+    ensureManagedRoots(FS);
+
+    if (!isAllowedPath(currentPath.value)) {
+        currentPath.value = activeRoot.value;
+    }
+
     files.value = [];
     directories.value = [];
-    statusMessage.value = '';
 
     try {
-        // 检查当前路径是否存在
         try {
             const stat = FS.stat(currentPath.value);
             if (!FS.isDir(stat.mode)) {
-                statusMessage.value = '当前路径不是目录';
-                return;
+                currentPath.value = activeRoot.value;
             }
-        } catch (e) {
-            statusMessage.value = `无法访问目录 ${currentPath.value}: ${(e as Error).message}`;
-            return;
+        } catch {
+            // 目录不存在时回到当前工作区根
+            currentPath.value = activeRoot.value;
         }
 
-        // 读取目录内容
-        const entries = FS.readdir(currentPath.value);
-
+        const entries: string[] = FS.readdir(currentPath.value);
         for (const entry of entries) {
             if (entry === '.' || entry === '..') continue;
-
-            const fullPath = currentPath.value === '/' ? `/${entry}` : `${currentPath.value}/${entry}`;
+            const fullPath = `${currentPath.value}/${entry}`;
             try {
                 const stat = FS.stat(fullPath);
                 if (FS.isFile(stat.mode)) {
@@ -284,123 +453,103 @@ function loadCurrentDirectory() {
                         path: fullPath,
                         name: entry,
                         size: stat.size,
-                        isDirectory: false
+                        isDirectory: false,
                     });
                 } else if (FS.isDir(stat.mode)) {
                     directories.value.push({
                         path: fullPath,
                         name: entry,
-                        isDirectory: true
+                        isDirectory: true,
                     });
                 }
             } catch (e) {
-                // 忽略权限错误和系统文件错误
                 if ((e as any).errno !== 63 && (e as any).errno !== 44) {
                     console.warn(`无法访问 ${fullPath}:`, e);
                 }
             }
         }
 
-        // 按名称排序
         directories.value.sort((a, b) => a.name.localeCompare(b.name));
         files.value.sort((a, b) => a.name.localeCompare(b.name));
-
     } catch (e) {
         console.error('加载目录内容时出错:', e);
         statusMessage.value = `加载目录失败: ${(e as Error).message}`;
     }
 }
 
-// 刷新当前目录
 function refreshCurrentDirectory() {
     loadCurrentDirectory();
 }
 
-// 导航到指定路径
 function navigateTo(path: string) {
-    // 跳过系统目录
-    if (path.startsWith('/proc') || path.startsWith('/dev')) {
-        statusMessage.value = '无法访问系统目录';
+    if (!isAllowedPath(path)) {
+        showTransientStatus('仅允许访问用户文件与 ROM 目录');
         return;
     }
     currentPath.value = path;
     loadCurrentDirectory();
 }
 
-// 返回上一级目录
 function navigateUp() {
-    if (currentPath.value === '/') return;
-    const parentPath = currentPath.value.split('/').slice(0, -1).join('/') || '/';
-    navigateTo(parentPath);
+    if (currentPath.value === activeRoot.value) return;
+    const parentPath = currentPath.value.split('/').slice(0, -1).join('/') || activeRoot.value;
+    navigateTo(isAllowedPath(parentPath) ? parentPath : activeRoot.value);
 }
 
-// 格式化文件大小
 function formatFileSize(bytes: number): string {
     if (bytes === 0) return '0 B';
     const k = 1024;
     const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    const i = Math.min(sizes.length - 1, Math.floor(Math.log(bytes) / Math.log(k)));
     return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
 }
 
-// 下载文件
+// 下载文件到本地
 function downloadFile(file: FileSystemItem) {
     if (!props.wasmInstance) {
-        statusMessage.value = 'WASM实例未初始化，请稍后再试';
+        showTransientStatus('WASM 实例未初始化，请稍后再试');
         return;
     }
 
     try {
         const FS = props.wasmInstance.FS;
-
-        // 读取文件内容
-        const data = FS.readFile(file.path);
-
-        // 创建Blob并下载
-        const blob = new Blob([data], { type: 'application/octet-stream' });
+        const data = cloneBytes(FS.readFile(file.path) as Uint8Array);
+        const blob = new Blob([data.buffer as ArrayBuffer], { type: 'application/octet-stream' });
         const url = URL.createObjectURL(blob);
 
-        // 创建临时下载链接
         const a = document.createElement('a');
         a.href = url;
         a.download = file.name;
         document.body.appendChild(a);
         a.click();
 
-        // 清理
         setTimeout(() => {
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
-        }, 100);
+        }, 120);
 
-        statusMessage.value = `已下载文件: ${file.name}`;
-        setTimeout(() => statusMessage.value = '', 3000);
-
+        showTransientStatus(`已下载文件: ${file.name}`);
     } catch (e) {
         console.error('下载文件时出错:', e);
         statusMessage.value = `下载文件失败: ${(e as Error).message}`;
     }
 }
 
-// 触发文件上传
 function triggerFileUpload() {
     fileInput.value?.click();
 }
 
-// 处理文件上传
 async function handleFileUpload(event: Event) {
     const target = event.target as HTMLInputElement;
     if (target.files && target.files.length > 0) {
         await uploadFilesToCurrentDirectory(target.files);
-        // 清空文件输入，允许重复选择相同文件
         target.value = '';
     }
 }
 
-// 上传文件到当前目录
 async function uploadFilesToCurrentDirectory(filesToUpload: FileList) {
-    if (!props.wasmInstance) {
-        statusMessage.value = 'WASM实例未初始化，请稍后再试';
+    if (!props.wasmInstance || !currentWorkspace.value.editable) {
+        showTransientStatus('当前目录不可写入');
         return;
     }
 
@@ -408,57 +557,45 @@ async function uploadFilesToCurrentDirectory(filesToUpload: FileList) {
     let uploadedCount = 0;
     let failedCount = 0;
 
-    statusMessage.value = '开始上传文件...';
+    statusMessage.value = '正在写入并持久化到 IndexedDB...';
 
     for (let i = 0; i < filesToUpload.length; i++) {
         const file = filesToUpload[i] as File;
         try {
-            // 验证文件
-            if (file.size === 0) {
-                console.warn(`跳过空文件: ${file.name}`);
-                failedCount++;
-                continue;
-            }
-
-            // 读取文件内容
             const arrayBuffer = await file.arrayBuffer();
             const uint8Array = new Uint8Array(arrayBuffer);
+            const targetPath = `${currentPath.value}/${file.name}`;
 
-            // 构建目标路径
-            const targetPath = currentPath.value === '/' 
-                ? `/${file.name}` 
-                : `${currentPath.value}/${file.name}`;
-
-            // 写入文件到虚拟文件系统
             FS.writeFile(targetPath, uint8Array);
-            console.log(`已上传文件: ${targetPath} (${formatFileSize(file.size)})`);
-
+            if (isPersistentVfsPath(targetPath)) {
+                await putVfsRecord({
+                    path: targetPath,
+                    isDir: false,
+                    data: uint8Array,
+                    updatedAt: Date.now(),
+                });
+            }
             uploadedCount++;
             statusMessage.value = `上传进度: ${uploadedCount}/${filesToUpload.length}`;
-
         } catch (error) {
             console.error(`上传文件 ${file.name} 失败:`, error);
             failedCount++;
-            statusMessage.value = `上传失败: ${file.name}`;
         }
     }
 
-    // 显示最终结果
-    if (failedCount === 0) {
-        statusMessage.value = `成功上传 ${uploadedCount} 个文件`;
-    } else {
-        statusMessage.value = `上传完成: ${uploadedCount} 成功, ${failedCount} 失败`;
-    }
+    loadCurrentDirectory();
+    emit('storage-changed');
 
-    // 刷新文件列表
-    setTimeout(() => {
-        loadCurrentDirectory();
-        statusMessage.value = '';
-    }, 1000);
+    if (failedCount === 0) {
+        showTransientStatus(`已上传并保存 ${uploadedCount} 个文件到 IndexedDB`);
+    } else {
+        showTransientStatus(`上传完成: ${uploadedCount} 成功, ${failedCount} 失败`, 4000);
+    }
 }
 
-// 打开重命名对话框
+// 重命名
 function renameItem(item: FileSystemItem) {
+    if (!currentWorkspace.value.editable) return;
     renamingItem.value = item;
     newName.value = item.name;
     showRenameDialog.value = true;
@@ -468,22 +605,23 @@ function renameItem(item: FileSystemItem) {
     });
 }
 
-// 关闭重命名对话框
 function closeRenameDialog() {
     showRenameDialog.value = false;
     renamingItem.value = null;
     newName.value = '';
 }
 
-// 确认重命名
-function confirmRename() {
-    if (!renamingItem.value || !newName.value.trim()) {
+async function confirmRename() {
+    const trimmed = newName.value.trim();
+    if (!renamingItem.value || !trimmed) {
         statusMessage.value = '名称不能为空';
         return;
     }
-
+    if (trimmed.includes('/')) {
+        statusMessage.value = '名称不能包含斜杠 /';
+        return;
+    }
     if (!props.wasmInstance) {
-        statusMessage.value = 'WASM实例未初始化，请稍后再试';
         closeRenameDialog();
         return;
     }
@@ -491,25 +629,29 @@ function confirmRename() {
     try {
         const FS = props.wasmInstance.FS;
         const oldPath = renamingItem.value.path;
-        const parentPath = oldPath.substring(0, oldPath.lastIndexOf('/')) || '/';
-        const newPath = parentPath === '/' ? `/${newName.value.trim()}` : `${parentPath}/${newName.value.trim()}`;
+        const parentPath = oldPath.substring(0, oldPath.lastIndexOf('/'));
+        const newPath = `${parentPath}/${trimmed}`;
 
-        // 检查目标是否已存在
         try {
             FS.stat(newPath);
             statusMessage.value = '该名称已存在';
             return;
-        } catch (e) {
-            // 文件不存在，继续
+        } catch {
+            // ok
         }
 
-        // 执行重命名
         FS.rename(oldPath, newPath);
-        statusMessage.value = `已重命名为: ${newName.value.trim()}`;
+        if (isPersistentVfsPath(oldPath)) {
+            await deleteVfsPathPrefix(oldPath);
+        }
+        if (isPersistentVfsPath(newPath)) {
+            await syncVfsSubtreeToDb(FS, newPath);
+        }
+
         closeRenameDialog();
         loadCurrentDirectory();
-        setTimeout(() => statusMessage.value = '', 3000);
-
+        emit('storage-changed');
+        showTransientStatus(`已重命名为: ${trimmed}`);
     } catch (e) {
         console.error('重命名失败:', e);
         statusMessage.value = `重命名失败: ${(e as Error).message}`;
@@ -517,23 +659,22 @@ function confirmRename() {
 }
 
 // 删除文件
-function deleteFile(filePath: string) {
+async function deleteFile(filePath: string) {
+    if (!currentWorkspace.value.editable) return;
     if (!confirm('确定要删除这个文件吗？此操作无法撤销。')) {
         return;
     }
-
-    if (!props.wasmInstance) {
-        statusMessage.value = 'WASM实例未初始化，请稍后再试';
-        return;
-    }
+    if (!props.wasmInstance) return;
 
     try {
         const FS = props.wasmInstance.FS;
         FS.unlink(filePath);
-        statusMessage.value = '文件已删除';
+        if (isPersistentVfsPath(filePath)) {
+            await deleteVfsPathPrefix(filePath);
+        }
         loadCurrentDirectory();
-        setTimeout(() => statusMessage.value = '', 3000);
-
+        emit('storage-changed');
+        showTransientStatus('文件已删除');
     } catch (e) {
         console.error('删除文件失败:', e);
         statusMessage.value = `删除文件失败: ${(e as Error).message}`;
@@ -541,44 +682,40 @@ function deleteFile(filePath: string) {
 }
 
 // 删除目录
-function deleteDirectory(dirPath: string) {
+async function deleteDirectory(dirPath: string) {
+    if (!currentWorkspace.value.editable) return;
     if (!confirm('确定要删除这个目录吗？此操作无法撤销。')) {
         return;
     }
-
-    if (!props.wasmInstance) {
-        statusMessage.value = 'WASM实例未初始化，请稍后再试';
-        return;
-    }
+    if (!props.wasmInstance) return;
 
     try {
         const FS = props.wasmInstance.FS;
-        
-        // 检查目录是否为空
-        const entries = FS.readdir(dirPath);
-        if (entries.length > 2) { // 包含 . 和 ..
-            if (!confirm('目录不为空，确定要删除所有内容吗？')) {
+        const entries: string[] = FS.readdir(dirPath);
+        if (entries.length > 2) {
+            if (!confirm('目录不为空，确定要递归删除所有内容吗？')) {
                 return;
             }
-            // 递归删除非空目录
-            FS.rmdir(dirPath, { recursive: true });
+            removeDirRecursive(FS, dirPath);
         } else {
-            // 删除空目录
             FS.rmdir(dirPath);
         }
-        
-        statusMessage.value = '目录已删除';
-        loadCurrentDirectory();
-        setTimeout(() => statusMessage.value = '', 3000);
 
+        if (isPersistentVfsPath(dirPath)) {
+            await deleteVfsPathPrefix(dirPath);
+        }
+        loadCurrentDirectory();
+        emit('storage-changed');
+        showTransientStatus('目录已删除');
     } catch (e) {
         console.error('删除目录失败:', e);
         statusMessage.value = `删除目录失败: ${(e as Error).message}`;
     }
 }
 
-// 打开新建目录对话框
+// 新建目录
 function createNewDirectory() {
+    if (!currentWorkspace.value.editable) return;
     newDirName.value = '';
     showCreateDirDialog.value = true;
     nextTick(() => {
@@ -586,131 +723,114 @@ function createNewDirectory() {
     });
 }
 
-// 关闭新建目录对话框
 function closeCreateDirDialog() {
     showCreateDirDialog.value = false;
     newDirName.value = '';
 }
 
-// 确认创建目录
-function confirmCreateDir() {
-    if (!newDirName.value.trim()) {
+async function confirmCreateDir() {
+    const trimmed = newDirName.value.trim();
+    if (!trimmed) {
         statusMessage.value = '目录名称不能为空';
         return;
     }
-
+    if (trimmed.includes('/')) {
+        statusMessage.value = '目录名称不能包含斜杠 /';
+        return;
+    }
     if (!props.wasmInstance) {
-        statusMessage.value = 'WASM实例未初始化，请稍后再试';
         closeCreateDirDialog();
         return;
     }
 
     try {
         const FS = props.wasmInstance.FS;
-        const dirPath = currentPath.value === '/' 
-            ? `/${newDirName.value.trim()}` 
-            : `${currentPath.value}/${newDirName.value.trim()}`;
+        const dirPath = `${currentPath.value}/${trimmed}`;
 
-        // 检查目录是否已存在
         try {
             FS.stat(dirPath);
             statusMessage.value = '该目录已存在';
             return;
-        } catch (e) {
-            // 目录不存在，继续
+        } catch {
+            // ok
         }
 
-        // 创建目录
         FS.mkdir(dirPath);
-        statusMessage.value = `已创建目录: ${newDirName.value.trim()}`;
+        if (isPersistentVfsPath(dirPath)) {
+            await putVfsRecord({
+                path: dirPath,
+                isDir: true,
+                updatedAt: Date.now(),
+            });
+        }
+
         closeCreateDirDialog();
         loadCurrentDirectory();
-        setTimeout(() => statusMessage.value = '', 3000);
-
+        emit('storage-changed');
+        showTransientStatus(`已创建目录: ${trimmed}`);
     } catch (e) {
         console.error('创建目录失败:', e);
         statusMessage.value = `创建目录失败: ${(e as Error).message}`;
     }
 }
 
-// 打开移动对话框
+// 移动对话框
 function moveItem(item: FileSystemItem) {
+    if (!currentWorkspace.value.editable) return;
     movingItem.value = item;
-    movePath.value = '/';
+    movePath.value = activeRoot.value === '/transfer' ? '/transfer' : '/files';
     loadMoveDirectories();
     showMoveDialog.value = true;
 }
 
-// 关闭移动对话框
 function closeMoveDialog() {
     showMoveDialog.value = false;
     movingItem.value = null;
 }
 
-// 加载移动对话框中的目录列表
 function loadMoveDirectories() {
-    if (!props.wasmInstance) {
-        return;
-    }
-
+    if (!props.wasmInstance) return;
     const FS = props.wasmInstance.FS;
     moveDirectories.value = [];
 
     try {
-        const entries = FS.readdir(movePath.value);
-
+        const entries: string[] = FS.readdir(movePath.value);
         for (const entry of entries) {
             if (entry === '.' || entry === '..') continue;
-
-            const fullPath = movePath.value === '/' ? `/${entry}` : `${movePath.value}/${entry}`;
+            const fullPath = `${movePath.value}/${entry}`;
             try {
                 const stat = FS.stat(fullPath);
-                // 确保不包含正在移动的项目本身
-                if (FS.isDir(stat.mode) && fullPath !== movingItem?.value?.path) {
+                if (FS.isDir(stat.mode) && fullPath !== movingItem.value?.path) {
                     moveDirectories.value.push({
                         path: fullPath,
                         name: entry,
-                        isDirectory: true
+                        isDirectory: true,
                     });
                 }
-            } catch (e) {
-                // 忽略错误
+            } catch {
+                // ignore
             }
         }
-
-        // 按名称排序
         moveDirectories.value.sort((a, b) => a.name.localeCompare(b.name));
-
     } catch (e) {
         console.error('加载目录列表时出错:', e);
     }
 }
 
-// 在移动对话框中导航
 function navigateMoveTo(path: string) {
-    // 跳过系统目录
-    if (path.startsWith('/proc') || path.startsWith('/dev')) {
-        return;
-    }
+    if (!isPersistentVfsPath(path)) return;
     movePath.value = path;
     loadMoveDirectories();
 }
 
-// 在移动对话框中返回上一级
 function navigateMoveUp() {
-    if (movePath.value === '/') return;
-    const parentPath = movePath.value.split('/').slice(0, -1).join('/') || '/';
-    navigateMoveTo(parentPath);
+    if (movePath.value === moveRoot.value) return;
+    const parentPath = movePath.value.split('/').slice(0, -1).join('/') || moveRoot.value;
+    navigateMoveTo(isPersistentVfsPath(parentPath) ? parentPath : moveRoot.value);
 }
 
-// 确认移动
-function confirmMove() {
-    if (!movingItem.value) {
-        return;
-    }
-
-    if (!props.wasmInstance) {
-        statusMessage.value = 'WASM实例未初始化，请稍后再试';
+async function confirmMove() {
+    if (!movingItem.value || !props.wasmInstance) {
         closeMoveDialog();
         return;
     }
@@ -718,26 +838,33 @@ function confirmMove() {
     try {
         const FS = props.wasmInstance.FS;
         const oldPath = movingItem.value.path;
-        const newPath = movePath.value === '/' 
-            ? `/${movingItem.value.name}` 
-            : `${movePath.value}/${movingItem.value.name}`;
+        const newPath = `${movePath.value}/${movingItem.value.name}`;
 
-        // 检查目标是否已存在
+        if (oldPath === newPath) {
+            closeMoveDialog();
+            return;
+        }
+
         try {
             FS.stat(newPath);
             statusMessage.value = '目标位置已存在同名项目';
             return;
-        } catch (e) {
-            // 文件不存在，继续
+        } catch {
+            // ok
         }
 
-        // 执行移动
         FS.rename(oldPath, newPath);
-        statusMessage.value = `已移动到: ${movePath.value}`;
+        if (isPersistentVfsPath(oldPath)) {
+            await deleteVfsPathPrefix(oldPath);
+        }
+        if (isPersistentVfsPath(newPath)) {
+            await syncVfsSubtreeToDb(FS, newPath);
+        }
+
         closeMoveDialog();
         loadCurrentDirectory();
-        setTimeout(() => statusMessage.value = '', 3000);
-
+        emit('storage-changed');
+        showTransientStatus(`已移动到: ${movePath.value}`);
     } catch (e) {
         console.error('移动失败:', e);
         statusMessage.value = `移动失败: ${(e as Error).message}`;
@@ -752,13 +879,11 @@ function putFileToWqx(file: FileSystemItem) {
         return;
     }
     const ok = props.sendCommand(`put ${file.path} ${file.name}`);
-    statusMessage.value = ok
-        ? `已发送指令: put ${file.path} ${file.name}`
-        : '模拟器尚未就绪，发送失败';
-    setTimeout(() => { statusMessage.value = ''; }, 3000);
+    showTransientStatus(
+        ok ? `已发送指令: put ${file.path} ${file.name}` : '模拟器尚未就绪，发送失败'
+    );
 }
 
-// 监听 wasmInstance 初始化完成后自动加载根目录
 watch(
     () => props.wasmInstance,
     (instance) => {
@@ -781,11 +906,92 @@ defineExpose({
     padding: 0;
 }
 
+.workspace-tabs,
+.move-root-switcher {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 8px;
+}
+
+.ws-tab {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    border-radius: 6px;
+    border: 1px solid var(--border-hairline, #dfdcd3);
+    background-color: var(--bg-sidebar, #f7f6f2);
+    color: var(--ink-secondary, #535865);
+    cursor: pointer;
+    transition: all 0.15s ease;
+
+    &:hover:not(.active) {
+        background-color: var(--bg-subtle, #efede6);
+        color: var(--ink-primary, #181a1f);
+    }
+
+    &.active {
+        background-color: var(--accent, #1b468c);
+        border-color: var(--accent, #1b468c);
+        color: #fff;
+        font-weight: 600;
+
+        .ws-dot {
+            background-color: #7ee2b8;
+        }
+    }
+}
+
+.ws-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: var(--success, #1f7a4c);
+    flex-shrink: 0;
+}
+
+.workspace-hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    font-size: 11px;
+    color: var(--ink-muted, #7c818e);
+    line-height: 1.35;
+}
+
+.ws-badge {
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    flex-shrink: 0;
+
+    &.persistent {
+        background-color: #edf7f1;
+        color: var(--success, #1f7a4c);
+    }
+
+    &.readonly {
+        background-color: var(--bg-subtle, #efede6);
+        color: var(--ink-secondary, #535865);
+    }
+}
+
+.ws-desc {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .path-navigator {
     display: flex;
     align-items: center;
-    margin-bottom: 10px;
-    padding: 6px 8px;
+    margin-bottom: 8px;
+    padding: 5px 8px;
     background-color: var(--bg-sidebar, #f7f6f2);
     border: 1px solid var(--border-hairline, #dfdcd3);
     border-radius: 6px;
@@ -797,9 +1003,9 @@ defineExpose({
     border: none;
     color: var(--ink-primary, #181a1f);
     cursor: pointer;
-    padding: 2px 6px;
+    padding: 2px 5px;
     border-radius: 4px;
-    font-size: 12px;
+    font-size: 11.5px;
     font-family: var(--font-mono, monospace);
     transition: background-color 0.15s ease;
 
@@ -821,20 +1027,20 @@ defineExpose({
 .toolbar {
     display: flex;
     gap: 6px;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
     flex-wrap: wrap;
 }
 
 .toolbar-button {
     flex: 1;
-    min-width: 84px;
+    min-width: 78px;
     padding: 6px 8px;
     background-color: var(--bg-sidebar, #f7f6f2);
     border: 1px solid var(--border-hairline, #dfdcd3);
     border-radius: 6px;
     color: var(--ink-primary, #181a1f);
     cursor: pointer;
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 500;
     transition: background-color 0.15s ease, border-color 0.15s ease;
 
@@ -858,19 +1064,19 @@ defineExpose({
     border: 1px solid var(--border-hairline, #dfdcd3);
     border-radius: 6px;
     overflow: auto;
-    margin-bottom: 10px;
-    max-height: 300px;
+    margin-bottom: 8px;
+    max-height: 290px;
 }
 
 .file-list {
     width: 100%;
     border-collapse: collapse;
-    font-size: 12px;
+    font-size: 11.5px;
 }
 
 .file-list th,
 .file-list td {
-    padding: 7px 8px;
+    padding: 6px 7px;
     text-align: left;
     border-bottom: 1px solid var(--border-hairline, #dfdcd3);
     vertical-align: middle;
@@ -887,6 +1093,24 @@ defineExpose({
 
 .file-list tr:hover {
     background-color: #faf9f6;
+}
+
+.file-name-cell {
+    max-width: 115px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.file-size-cell {
+    white-space: nowrap;
+    font-family: var(--font-mono, monospace);
+    color: var(--ink-muted, #7c818e);
+    font-size: 11px;
+}
+
+.muted-cell {
+    color: var(--ink-muted, #7c818e);
 }
 
 .nav-item {
@@ -908,8 +1132,8 @@ defineExpose({
 }
 
 .action-button {
-    padding: 3px 6px;
-    margin: 2px 4px 2px 0;
+    padding: 2.5px 6px;
+    margin: 2px 3px 2px 0;
     font-size: 11px;
     background-color: var(--bg-sidebar, #f7f6f2);
     border: 1px solid var(--border-hairline, #dfdcd3);
@@ -941,20 +1165,22 @@ defineExpose({
     }
 }
 
-.empty-message {
-    padding: 18px;
+.empty-message,
+.empty-sub {
+    padding: 16px 12px;
     text-align: center;
     color: var(--ink-muted, #7c818e);
-    font-size: 12px;
+    font-size: 11.5px;
+    line-height: 1.45;
 }
 
 .status-text {
-    padding: 8px 10px;
+    padding: 7px 9px;
     background-color: var(--accent-soft, #e8effa);
     border-left: 3px solid var(--accent, #1b468c);
     border-radius: 4px;
-    margin-top: 8px;
-    font-size: 12px;
+    margin-top: 6px;
+    font-size: 11.5px;
     color: var(--ink-primary, #181a1f);
 }
 
@@ -980,20 +1206,20 @@ defineExpose({
 }
 
 .move-modal {
-    max-width: 540px;
+    max-width: 460px;
 }
 
 .move-dialog-content {
-    max-height: 300px;
+    max-height: 320px;
     overflow-y: auto;
 }
 
 .move-directories {
-    margin: 12px 0;
-    padding: 10px;
+    margin: 10px 0;
+    padding: 8px;
     background-color: var(--bg-sidebar, #f7f6f2);
     border-radius: 6px;
-    max-height: 200px;
+    max-height: 180px;
     overflow-y: auto;
 }
 
