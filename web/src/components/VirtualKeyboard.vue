@@ -1,13 +1,14 @@
 <template>
   <!-- 上翻盖下沿：ON/OFF 与 F1-F4 银色硬件条形按键 -->
   <div v-if="section === 'lid'" class="lid-control-bar">
-    <div class="lid-trim-line"></div>
+    <div class="lid-trim-line top-line"></div>
+    <div class="lid-channel-band" aria-hidden="true"></div>
     <div class="lid-keys-grid">
       <div class="lid-key-slot lid-power-slot">
         <span class="lid-key-caption">ON/OFF</span>
         <button
           type="button"
-          class="lid-hw-btn"
+          class="lid-hw-btn lid-power-btn"
           :class="{ pressed: pressedKeys.has('lid-0') }"
           aria-label="ON/OFF"
           @pointerdown.prevent="handlePointerDown(lidKeys[0]!, 'lid-0')"
@@ -15,7 +16,7 @@
           @pointercancel="handlePointerUp(lidKeys[0]!, 'lid-0')"
           @pointerleave="handlePointerUp(lidKeys[0]!, 'lid-0')"
         >
-          <span class="hw-btn-pill"></span>
+          <span class="hw-btn-pill"><span class="hw-btn-slit"></span></span>
         </button>
       </div>
 
@@ -40,7 +41,7 @@
           @pointercancel="handlePointerUp(key, `lid-${idx + 1}`)"
           @pointerleave="handlePointerUp(key, `lid-${idx + 1}`)"
         >
-          <span class="hw-btn-pill"></span>
+          <span class="hw-btn-pill"><span class="hw-btn-slit"></span></span>
         </button>
       </div>
     </div>
@@ -307,7 +308,7 @@ const mainRows: KeyData[][] = [
     { label: '输入法', subscript: '', superscript: '反查 CAPS', sdlKeys: ['SDLK_BACKSLASH'], classes: ['mod-key'] },
     { label: '跳出', subscript: 'AC', superscript: '', sdlKeys: ['SDLK_ESCAPE'], classes: ['esc-key'] },
     { label: '符号', subscript: '0', superscript: '继续', sdlKeys: ['SDLK_0'], classes: ['num-key', 'num-key-0'] },
-    { label: '.', subscript: '', superscript: '-', sdlKeys: ['SDLK_PERIOD'] },
+    { label: '.', subscript: '•', superscript: '-', sdlKeys: ['SDLK_PERIOD'], classes: ['num-key', 'num-key-dot'] },
     { label: '空格', subscript: '=', superscript: '✓', sdlKeys: ['SDLK_EQUALS', 'SDLK_SPACE'], classes: ['mod-key'] },
     { label: '左', subscript: '', superscript: '', sdlKeys: ['SDLK_LEFT'], classes: ['nav-key'], icon: 'left' },
     { label: '下', subscript: '+', superscript: '', sdlKeys: ['SDLK_DOWN'], classes: ['nav-key'], icon: 'down' },
@@ -357,9 +358,9 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
 <style scoped lang="less">
 /* ==================== 上翻盖下沿银色功能键条 ==================== */
 .lid-control-bar {
-  background: linear-gradient(180deg, #dcdfe4 0%, #cfd3da 55%, #c2c6ce 100%);
-  border-top: 1px solid #9da2ac;
-  padding: 6px 26px 9px;
+  background: linear-gradient(180deg, #eceef1 0%, #e1e4e9 52%, #d4d8df 100%);
+  border-top: 1px solid #b8bdc6;
+  padding: 6px 34px 10px;
   position: relative;
   user-select: none;
   touch-action: manipulation;
@@ -369,15 +370,30 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
   position: absolute;
   left: 0;
   right: 0;
-  top: 24px;
+  top: 23px;
   height: 1px;
-  background: linear-gradient(90deg, rgba(60, 66, 78, 0.25), rgba(60, 66, 78, 0.45) 50%, rgba(60, 66, 78, 0.25));
+  background: linear-gradient(90deg, rgba(84, 90, 102, 0.2), rgba(74, 80, 92, 0.5) 50%, rgba(84, 90, 102, 0.2));
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.72);
+  pointer-events: none;
+}
+
+/* 还原实机按键背后的横向哑光金属凹槽条 */
+.lid-channel-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 30px;
+  height: 16px;
+  background: linear-gradient(180deg, #7f858f 0%, #8f959f 55%, #797f89 100%);
+  box-shadow:
+    inset 0 1px 2px rgba(24, 28, 36, 0.4),
+    0 1px 0 rgba(255, 255, 255, 0.72);
   pointer-events: none;
 }
 
 .lid-keys-grid {
   display: grid;
-  grid-template-columns: 96px 1fr repeat(4, 86px);
+  grid-template-columns: 96px 1fr repeat(4, 88px);
   gap: 14px;
   align-items: end;
   position: relative;
@@ -388,7 +404,7 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .lid-key-caption {
@@ -400,44 +416,63 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
   display: inline-flex;
   align-items: baseline;
   gap: 4px;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
 
   strong {
     font-family: var(--font-mono);
     font-weight: 700;
-    color: #242933;
+    color: #20252f;
   }
 
   .lid-key-sub {
     font-weight: 500;
-    color: #464e5c;
+    color: #424957;
   }
 }
 
 .lid-hw-btn {
-  width: 68px;
-  height: 22px;
+  width: 72px;
+  height: 24px;
   padding: 2px;
-  border-radius: 5px;
-  border: 1px solid #757b86;
-  background: linear-gradient(180deg, #7f8591 0%, #646a76 100%);
+  border-radius: 6px;
+  border: 1px solid #4e5460;
+  background: linear-gradient(180deg, #3c424d 0%, #5b6270 100%);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   box-shadow:
-    inset 0 1px 2px rgba(0, 0, 0, 0.45),
-    0 1px 0 rgba(255, 255, 255, 0.65);
+    inset 0 1px 2px rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.75);
+
+  &.lid-power-btn {
+    width: 58px;
+  }
 
   .hw-btn-pill {
     width: 100%;
     height: 100%;
-    border-radius: 3px;
-    background: linear-gradient(180deg, #f6f7fa 0%, #d8dce3 55%, #b8bec9 100%);
+    border-radius: 4px;
+    padding: 0 7px;
+    background: linear-gradient(180deg, #ffffff 0%, #e4e7ed 46%, #c6cbd5 82%, #e8ebf0 100%);
     box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.95),
-      0 1px 2px rgba(0, 0, 0, 0.35);
+      inset 0 1px 0 rgba(255, 255, 255, 0.98),
+      inset 0 -1px 1px rgba(48, 54, 66, 0.35),
+      0 1px 2px rgba(0, 0, 0, 0.42);
+    display: flex;
+    align-items: center;
+    justify-content: center;
     transition: transform 0.06s ease, filter 0.08s ease;
+  }
+
+  .hw-btn-slit {
+    width: 100%;
+    height: 6px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, #363c46 0%, #616875 65%, #848b99 100%);
+    box-shadow:
+      inset 0 1px 2px rgba(0, 0, 0, 0.65),
+      0 1px 0 rgba(255, 255, 255, 0.78);
   }
 
   &:hover .hw-btn-pill {
@@ -447,8 +482,8 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
   &:active .hw-btn-pill,
   &.pressed .hw-btn-pill {
     transform: translateY(1px) scaleY(0.92);
-    background: linear-gradient(180deg, #c6cbd4 0%, #dce0e7 100%);
-    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.32);
+    background: linear-gradient(180deg, #cfd4dd 0%, #e3e7ee 100%);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
   }
 }
 
@@ -457,7 +492,7 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 14px 10px;
+  padding: 10px 14px 12px;
   width: 100%;
   touch-action: manipulation;
   user-select: none;
@@ -652,6 +687,17 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
   .num-key-0 {
     .key-label {
       font-size: 15px;
+    }
+  }
+
+  .num-key-dot {
+    .key-label {
+      font-size: 24px;
+      padding-bottom: 6px;
+    }
+
+    .num-badge {
+      font-size: 16px;
     }
   }
 

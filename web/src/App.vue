@@ -2170,110 +2170,128 @@ onUnmounted(() => {
       <div ref="stageViewportRef" class="stage-viewport">
         <div class="zoom-sizer" :style="zoomSizerStyle">
           <div ref="deviceRef" class="wqx-device" :style="zoomTransformStyle">
-            <!-- 上翻盖：超窄边金属框 + 液晶屏 + 底部硬件功能条 -->
+            <!-- 上翻盖：香槟金外框 + 顶部卡扣 + 银灰液晶屏框 + 底部硬件功能条 -->
             <div class="wqx-lid">
-              <div class="lid-latch" aria-hidden="true"></div>
+              <!-- 上盖顶部中央翻盖卡扣（与下机身底部卡扣槽一一对应） -->
+              <div class="lid-latch" aria-hidden="true">
+                <span class="lid-latch-hook"></span>
+                <span class="lid-latch-cavity"></span>
+              </div>
 
-              <!-- 烟熏灰金属屏框（极窄左右边，严格保持 972x435 画布全宽） -->
-              <div class="wqx-lens">
-                <div class="lcd-cavity">
-                  <canvas ref="canvasRef" class="emscripten" oncontextmenu="event.preventDefault()" tabindex="-1"
-                    width="972" height="435"></canvas>
+              <div class="wqx-lid-inner">
+                <!-- 银灰拉丝内屏框（极窄左右边，严格保持 972x435 画布全宽） -->
+                <div class="wqx-lens">
+                  <div class="lcd-cavity">
+                    <canvas ref="canvasRef" class="emscripten" oncontextmenu="event.preventDefault()" tabindex="-1"
+                      width="972" height="435"></canvas>
 
-                  <!-- 屏幕内加载进度 HUD（首次启动 / 切换未缓存 ROM 时显示） -->
-                  <div v-if="loadState.active" class="lcd-loading-overlay">
-                    <div class="lcd-loading-card">
-                      <div class="lcd-load-header">
-                        <div class="lcd-load-title-wrap">
-                          <span v-if="loadState.phase !== 'error'" class="lcd-spinner"></span>
-                          <span v-else class="lcd-error-badge">!</span>
-                          <div>
-                            <div class="lcd-load-title">{{ loadState.title }}</div>
-                            <div class="lcd-load-sub">{{ loadState.detail }}</div>
+                    <!-- 屏幕内加载进度 HUD（首次启动 / 切换未缓存 ROM 时显示） -->
+                    <div v-if="loadState.active" class="lcd-loading-overlay">
+                      <div class="lcd-loading-card">
+                        <div class="lcd-load-header">
+                          <div class="lcd-load-title-wrap">
+                            <span v-if="loadState.phase !== 'error'" class="lcd-spinner"></span>
+                            <span v-else class="lcd-error-badge">!</span>
+                            <div>
+                              <div class="lcd-load-title">{{ loadState.title }}</div>
+                              <div class="lcd-load-sub">{{ loadState.detail }}</div>
+                            </div>
                           </div>
+                          <span v-if="loadState.phase !== 'error'" class="lcd-load-pct">
+                            {{ loadState.phase === 'wasm' ? '...' : `${loadState.percent}%` }}
+                          </span>
                         </div>
-                        <span v-if="loadState.phase !== 'error'" class="lcd-load-pct">
-                          {{ loadState.phase === 'wasm' ? '...' : `${loadState.percent}%` }}
-                        </span>
-                      </div>
 
-                      <div v-if="loadState.phase !== 'error'" class="lcd-progress-track">
-                        <div
-                          class="lcd-progress-fill"
-                          :class="{ indeterminate: loadState.phase === 'wasm' || loadState.phase === 'decompressing' || loadState.phase === 'writing' }"
-                          :style="{ width: `${loadState.phase === 'wasm' ? 32 : loadState.percent}%` }"
-                        ></div>
-                      </div>
+                        <div v-if="loadState.phase !== 'error'" class="lcd-progress-track">
+                          <div
+                            class="lcd-progress-fill"
+                            :class="{ indeterminate: loadState.phase === 'wasm' || loadState.phase === 'decompressing' || loadState.phase === 'writing' }"
+                            :style="{ width: `${loadState.phase === 'wasm' ? 32 : loadState.percent}%` }"
+                          ></div>
+                        </div>
 
-                      <div v-if="loadState.phase !== 'error'" class="lcd-telemetry">
-                        <span>{{ formattedProgressBytes || '准备连接...' }}</span>
-                        <span class="lcd-telemetry-right">
-                          <span v-if="formattedDownloadSpeed" class="lcd-speed">{{ formattedDownloadSpeed }}</span>
-                          <span v-if="loadState.currentFile" class="lcd-file">{{ loadState.currentFile }}</span>
-                        </span>
-                      </div>
-                      <div v-else class="lcd-error-msg">{{ loadState.error }}</div>
+                        <div v-if="loadState.phase !== 'error'" class="lcd-telemetry">
+                          <span>{{ formattedProgressBytes || '准备连接...' }}</span>
+                          <span class="lcd-telemetry-right">
+                            <span v-if="formattedDownloadSpeed" class="lcd-speed">{{ formattedDownloadSpeed }}</span>
+                            <span v-if="loadState.currentFile" class="lcd-file">{{ loadState.currentFile }}</span>
+                          </span>
+                        </div>
+                        <div v-else class="lcd-error-msg">{{ loadState.error }}</div>
 
-                      <div class="lcd-netdisk-banner">
-                        <span>在线 ROM 体积较大（约 10~42 MB），若当前网络下载较慢，建议前往网盘下载完整 ROM 包到本地，直接拖入页面即可离线加载。</span>
-                      </div>
+                        <div class="lcd-netdisk-banner">
+                          <span>在线 ROM 体积较大（约 10~42 MB），若当前网络下载较慢，建议前往网盘下载完整 ROM 包到本地，直接拖入页面即可离线加载。</span>
+                        </div>
 
-                      <div class="lcd-load-actions">
-                        <button type="button" class="lcd-action-btn primary" @click="openLocalRomUploader">
-                          改用本地上传 ROM
-                        </button>
-                        <button
-                          v-if="loadState.phase === 'error'"
-                          type="button"
-                          class="lcd-action-btn"
-                          @click="applyRomChange"
-                        >
-                          重试在线下载
-                        </button>
-                        <button
-                          v-if="loadState.canCancel && loadState.phase !== 'error'"
-                          type="button"
-                          class="lcd-action-btn"
-                          @click="cancelActiveDownload"
-                        >
-                          取消下载
-                        </button>
-                      </div>
+                        <div class="lcd-load-actions">
+                          <button type="button" class="lcd-action-btn primary" @click="openLocalRomUploader">
+                            改用本地上传 ROM
+                          </button>
+                          <button
+                            v-if="loadState.phase === 'error'"
+                            type="button"
+                            class="lcd-action-btn"
+                            @click="applyRomChange"
+                          >
+                            重试在线下载
+                          </button>
+                          <button
+                            v-if="loadState.canCancel && loadState.phase !== 'error'"
+                            type="button"
+                            class="lcd-action-btn"
+                            @click="cancelActiveDownload"
+                          >
+                            取消下载
+                          </button>
+                        </div>
 
-                      <div class="lcd-copyright">
-                        版权声明：ROM 收集于网络，版权归 GGV 所有，仅供个人学习研究，请勿用于商业用途。
+                        <div class="lcd-copyright">
+                          版权声明：ROM 收集于网络，版权归 GGV 所有，仅供个人学习研究，请勿用于商业用途。
+                        </div>
                       </div>
                     </div>
                   </div>
+                  <div class="screen_num" aria-hidden="true">
+                    <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9]" :key="n">{{ n }}</span>
+                  </div>
                 </div>
-                <div class="screen_num" aria-hidden="true">
-                  <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9]" :key="n">{{ n }}</span>
-                </div>
-              </div>
 
-              <!-- 上盖底部银色硬件按键区（ON/OFF 与 F1~F4） -->
-              <VirtualKeyboard :wasmInstance="wasmInstance" section="lid" />
+                <!-- 上盖底部银色硬件按键区（ON/OFF 与 F1~F4） -->
+                <VirtualKeyboard :wasmInstance="wasmInstance" section="lid" />
+              </div>
             </div>
 
-            <!-- 翻盖转轴：左右香槟银铰链 + 中央衔接桥 -->
+            <!-- 翻盖转轴：左右香槟金圆筒铰链 + 中央衔接桥 -->
             <div class="wqx-hinge" aria-hidden="true">
               <span class="hinge-knuckle left"></span>
               <span class="hinge-bridge"></span>
               <span class="hinge-knuckle right"></span>
             </div>
 
-            <!-- 下机身：珍珠白外壳 + 顶部扬声器银面板 + 舒展键盘区 -->
+            <!-- 下机身：珍珠白外壳 + 顶部扬声器拉丝银板 + 舒展键盘区 + 底部卡扣槽 -->
             <div class="wqx-deck">
               <div class="deck-speaker-panel" aria-hidden="true">
                 <div class="speaker-matrix">
-                  <span v-for="dot in 84" :key="dot" class="speaker-hole"></span>
+                  <span v-for="dot in 108" :key="dot" class="speaker-hole"></span>
                 </div>
-                <div class="deck-status-strip">
-                  <span class="power-led" :class="{ on: isRunning, booting: showSpinner }" title="运行指示灯"></span>
+                <div class="deck-brand-plate">
+                  <span class="plate-url">WQXSIM · WEB EMULATOR</span>
+                  <div class="plate-model-row">
+                    <span class="plate-series">文曲星模拟器</span>
+                    <span class="plate-model">{{ currentRomTag }}</span>
+                    <span class="power-led" :class="{ on: isRunning, booting: showSpinner }" title="运行指示灯"></span>
+                  </div>
                 </div>
               </div>
 
               <VirtualKeyboard :wasmInstance="wasmInstance" section="deck" />
+
+              <!-- 下机身底部中央翻盖卡扣槽（与上盖顶部卡扣精确对齐） -->
+              <div class="deck-bottom-chin" aria-hidden="true">
+                <div class="deck-latch-slot">
+                  <span class="deck-latch-recess"></span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -3171,54 +3189,104 @@ body,
   position: absolute;
   top: 0;
   left: 0;
-  /* 超窄左右边框：972px 画布 + 24px 极窄机身边框 = 996px，手机端几乎零宽度浪费 */
+  /* 超窄左右边框：972px 画布 + 24px 金属外框 = 996px，手机端几乎零宽度浪费 */
   width: 996px;
   transform-origin: top left;
   display: flex;
   flex-direction: column;
   /* 使用廉价的 box-shadow 替代 filter: drop-shadow，避免每帧 Canvas 刷新触发全机身双层高斯模糊重绘 */
-  border-radius: 16px 16px 20px 20px;
+  border-radius: 16px 16px 22px 22px;
   box-shadow:
-    0 20px 38px rgba(24, 28, 38, 0.2),
-    0 5px 12px rgba(24, 28, 38, 0.1);
+    0 22px 42px rgba(24, 28, 38, 0.22),
+    0 6px 14px rgba(24, 28, 38, 0.12);
   user-select: none;
 }
 
-/* 上翻盖：香槟金属细外框 + 烟熏钛灰内屏框 + 底部银色硬件按键区 */
+/* 上翻盖：暖香槟金阳极金属外框 + 珍珠银内衬 + 银灰拉丝屏框 */
 .wqx-lid {
-  background: linear-gradient(180deg, #d7cec0 0%, #c8bfb0 55%, #b8afa0 100%);
+  background: linear-gradient(180deg, #dfd0bc 0%, #cdb598 48%, #ba9e7e 100%);
   border-radius: 16px 16px 6px 6px;
-  padding: 8px 8px 6px;
-  border: 1px solid #9e9688;
+  padding: 7px 6px 5px;
+  border: 1px solid #967c5e;
   border-bottom: none;
   box-shadow:
-    inset 0 2px 1px rgba(255, 255, 255, 0.78),
-    inset 0 -2px 4px rgba(32, 30, 26, 0.16);
+    inset 0 2px 1px rgba(255, 250, 240, 0.85),
+    inset 0 -2px 4px rgba(54, 42, 28, 0.18),
+    inset 1px 0 0 rgba(255, 248, 236, 0.55),
+    inset -1px 0 0 rgba(255, 248, 236, 0.45);
   position: relative;
   overflow: hidden;
 }
 
+/* 上盖顶部中央翻盖卡扣（香槟金框槽 + 左侧象牙白弹扣舌 + 右侧深凹槽） */
 .lid-latch {
   position: absolute;
   top: 0;
   left: 50%;
   transform: translateX(-50%);
-  width: 72px;
-  height: 7px;
-  border-radius: 0 0 4px 4px;
-  background: linear-gradient(180deg, #8e8679 0%, #cbc3b6 60%, #7d766b 100%);
-  box-shadow: inset 0 -1px 1px rgba(0, 0, 0, 0.35);
-  z-index: 2;
+  width: 92px;
+  height: 18px;
+  padding: 2px 4px 3px;
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(180deg, #b89c7c 0%, #decbb3 38%, #c3a787 82%, #9a7f61 100%);
+  border: 1px solid #8d7255;
+  border-top: none;
+  box-shadow:
+    inset 0 -1px 1px rgba(255, 249, 238, 0.65),
+    0 2px 4px rgba(34, 28, 20, 0.34);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  z-index: 3;
 }
 
-/* 烟熏钛灰内屏框（左右仅 4px，最大限度保留 LCD 显示宽度） */
+.lid-latch-hook {
+  flex: 1.15;
+  height: 9px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #fbfaf7 0%, #eae6de 55%, #cfc9be 100%);
+  border: 1px solid #8f887d;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 1px 1px rgba(0, 0, 0, 0.28);
+}
+
+.lid-latch-cavity {
+  flex: 0.85;
+  height: 9px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #2d2a26 0%, #4b463f 65%, #666057 100%);
+  box-shadow:
+    inset 0 2px 3px rgba(0, 0, 0, 0.65),
+    0 1px 0 rgba(255, 250, 240, 0.45);
+}
+
+.wqx-lid-inner {
+  border-radius: 10px 10px 4px 4px;
+  border: 1px solid #b5b2ac;
+  background: #d8dade;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+/* 哑光银灰拉丝内屏框（还原 NC2600C 银灰面板质感，左右 4px 保持 972px 画布全宽） */
 .wqx-lens {
-  background: linear-gradient(180deg, #6d7179 0%, #5c6068 65%, #535760 100%);
-  border-radius: 8px 8px 0 0;
-  padding: 10px 4px 10px;
-  border: 1px solid #474b54;
-  border-bottom: none;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.04) 0px,
+      rgba(255, 255, 255, 0.04) 1px,
+      rgba(0, 0, 0, 0.02) 1px,
+      rgba(0, 0, 0, 0.02) 3px
+    ),
+    linear-gradient(180deg, #aaafb6 0%, #9b9fa7 55%, #8f939b 100%);
+  padding: 15px 4px 10px;
+  border-bottom: 1px solid #7f848d;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -1px 0 rgba(40, 44, 52, 0.2);
 }
 
 .lcd-cavity {
@@ -3227,8 +3295,9 @@ body,
   overflow: hidden;
   background: #000;
   box-shadow:
-    inset 0 3px 7px rgba(0, 0, 0, 0.58),
-    0 1px 0 rgba(255, 255, 255, 0.14);
+    inset 0 3px 7px rgba(0, 0, 0, 0.52),
+    0 1px 0 rgba(255, 255, 255, 0.35),
+    0 -1px 1px rgba(34, 38, 46, 0.4);
   line-height: 0;
   /* 独立绘制边界，防止 60fps Canvas 刷新波及周围机身与键盘 DOM 重绘 */
   contain: layout paint;
@@ -3453,75 +3522,87 @@ canvas.emscripten {
   font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 700;
-  color: #e8ecf2;
+  color: #252932;
   letter-spacing: 0.02em;
   line-height: 1;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
-/* 翻盖转轴：左右香槟金圆筒铰链 + 中央珍珠白凹槽 */
+/* 翻盖转轴：左右香槟金圆筒铰链 + 中央珍珠白衔接桥 */
 .wqx-hinge {
-  height: 28px;
+  height: 30px;
   display: flex;
   align-items: center;
-  padding: 0 36px;
-  background: linear-gradient(180deg, #dcdad4 0%, #f1efe9 48%, #dedcd5 100%);
-  border-left: 1px solid #c5c1b8;
-  border-right: 1px solid #c5c1b8;
+  padding: 0 54px;
+  background: linear-gradient(180deg, #cbc6bc 0%, #ebe9e2 44%, #f4f3ee 66%, #dbd8d0 100%);
+  border-left: 1px solid #bdb7ab;
+  border-right: 1px solid #bdb7ab;
   box-shadow:
-    inset 0 3px 4px rgba(28, 30, 36, 0.18),
-    inset 0 -2px 3px rgba(28, 30, 36, 0.1);
+    inset 0 3px 4px rgba(32, 28, 24, 0.22),
+    inset 0 -2px 3px rgba(32, 28, 24, 0.12);
 }
 
 .hinge-knuckle {
-  width: 96px;
-  height: 20px;
-  border-radius: 10px;
+  width: 104px;
+  height: 22px;
+  border-radius: 11px;
   background: linear-gradient(180deg,
-      #8c8273 0%,
-      #d2c8b8 28%,
-      #f0eae0 48%,
-      #b6ab99 78%,
-      #776e60 100%);
+      #8e7356 0%,
+      #cfb596 26%,
+      #f2e5d5 48%,
+      #bb9f7e 76%,
+      #7c6348 100%);
+  border: 1px solid #8a7054;
   box-shadow:
-    inset 1px 0 2px rgba(255, 255, 255, 0.55),
-    inset -1px 0 2px rgba(0, 0, 0, 0.28),
-    0 2px 3px rgba(0, 0, 0, 0.25);
+    inset 2px 0 3px rgba(255, 248, 236, 0.55),
+    inset -2px 0 3px rgba(42, 32, 20, 0.3),
+    0 2px 4px rgba(24, 20, 14, 0.28);
 }
 
 .hinge-bridge {
   flex: 1;
-  height: 14px;
-  margin: 0 18px;
-  border-radius: 7px;
-  background: linear-gradient(180deg, #d0cdc6 0%, #eae8e2 55%, #f7f6f2 100%);
-  box-shadow: inset 0 2px 3px rgba(30, 34, 42, 0.18);
+  height: 13px;
+  margin: 0 20px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #d7d4cc 0%, #efeee9 55%, #faf9f6 100%);
+  box-shadow:
+    inset 0 2px 3px rgba(30, 34, 42, 0.2),
+    0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
-/* 下机身：珍珠白主体 + 顶部拉丝银扬声器面板 + 舒展键盘区 */
+/* 下机身：珍珠白主体 + 顶部拉丝银扬声器面板 + 舒展键盘区 + 底部卡扣槽 */
 .wqx-deck {
-  background: linear-gradient(180deg, #f5f4f0 0%, #ecebe6 65%, #e2e0da 100%);
-  border-radius: 6px 6px 20px 20px;
-  padding: 12px 10px 18px;
-  border: 1px solid #c5c1b8;
+  background: linear-gradient(180deg, #f7f6f2 0%, #efeee9 62%, #e6e4dd 90%, #dad7cf 100%);
+  border-radius: 6px 6px 22px 22px;
+  padding: 12px 10px 0;
+  border: 1px solid #bfb9ae;
   border-top: none;
   box-shadow:
-    inset 0 2px 2px rgba(255, 255, 255, 0.85),
-    inset 0 -5px 8px rgba(32, 34, 40, 0.14);
+    inset 0 2px 2px rgba(255, 255, 255, 0.9),
+    inset 0 -6px 10px rgba(32, 34, 40, 0.14);
+  position: relative;
 }
 
-/* 扬声器拉丝银饰板（无品牌 logo，营造屏幕与键盘之间的自然呼吸感） */
+/* 扬声器拉丝银饰板（左侧密集发声孔矩阵 + 右侧哑光蚀刻铭文与指示灯） */
 .deck-speaker-panel {
-  margin: 0 8px 12px;
-  height: 76px;
-  padding: 0 28px;
+  margin: 0 8px 10px;
+  height: 82px;
+  padding: 0 32px;
   border-radius: 8px;
-  background: linear-gradient(180deg, #e5e8ed 0%, #d4d8df 52%, #c5cad3 100%);
-  border: 1px solid #aeb4bf;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.08) 0px,
+      rgba(255, 255, 255, 0.08) 1px,
+      rgba(0, 0, 0, 0.015) 1px,
+      rgba(0, 0, 0, 0.015) 3px
+    ),
+    linear-gradient(180deg, #e7eaef 0%, #d7dbe2 52%, #c9ced7 100%);
+  border: 1px solid #adb3be;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.85),
-    inset 0 -2px 3px rgba(28, 34, 44, 0.12),
-    0 1px 0 rgba(255, 255, 255, 0.8);
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 -2px 3px rgba(28, 34, 44, 0.14),
+    0 1px 0 rgba(255, 255, 255, 0.85);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3529,8 +3610,8 @@ canvas.emscripten {
 
 .speaker-matrix {
   display: grid;
-  grid-template-columns: repeat(14, 5px);
-  grid-template-rows: repeat(6, 5px);
+  grid-template-columns: repeat(18, 4px);
+  grid-template-rows: repeat(6, 4px);
   gap: 5px 10px;
 }
 
@@ -3538,14 +3619,48 @@ canvas.emscripten {
   width: 4px;
   height: 4px;
   border-radius: 50%;
-  background: #3d434e;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+  background: radial-gradient(circle at 40% 35%, #555c68 0%, #232730 78%);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
 }
 
-.deck-status-strip {
+.deck-brand-plate {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 8px;
+}
+
+.plate-url {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: rgba(74, 82, 96, 0.62);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.plate-model-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+}
+
+.plate-series {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: rgba(70, 78, 92, 0.56);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+.plate-model {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: rgba(64, 72, 86, 0.68);
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
 .power-led {
@@ -3571,6 +3686,48 @@ canvas.emscripten {
       0 0 8px rgba(34, 197, 94, 0.75),
       inset 0 1px 1px rgba(255, 255, 255, 0.6);
   }
+}
+
+/* 下机身底部前唇 + 中央翻盖卡扣插槽（与上盖顶部 .lid-latch 92px 精确上下对称） */
+.deck-bottom-chin {
+  height: 26px;
+  margin: 2px -10px 0;
+  padding-bottom: 5px;
+  border-radius: 0 0 21px 21px;
+  background: linear-gradient(180deg, rgba(232, 230, 223, 0) 0%, rgba(214, 210, 202, 0.75) 68%, #c7c2b8 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow:
+    inset 0 -3px 5px rgba(32, 34, 40, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.deck-latch-slot {
+  width: 92px;
+  height: 12px;
+  padding: 2px 3px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #b5b1a8 0%, #d4d1c9 45%, #efede7 100%);
+  border: 1px solid #a9a49a;
+  box-shadow:
+    inset 0 1px 2px rgba(32, 30, 26, 0.35),
+    0 1px 0 rgba(255, 255, 255, 0.82);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.deck-latch-recess {
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #272a30 0%, #3d4149 58%, #585d66 100%);
+  box-shadow:
+    inset 0 2px 3px rgba(0, 0, 0, 0.72),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.18);
 }
 
 /* ==================== 移动端细节适配 ==================== */
