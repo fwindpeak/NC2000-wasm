@@ -1,22 +1,90 @@
 <template>
-  <div class="virtual-keyboard">
-    <div v-for="(row, rowIndex) in keyMatrix" :key="rowIndex" class="keyboard-row">
-      <template v-for="(key, colIndex) in row" :key="`${rowIndex}-${colIndex}`">
-        <!-- 第一行中间空位：文曲星经典扬声器开孔与装饰铭牌 -->
-        <div
-          v-if="rowIndex === 0 && colIndex === 1"
-          class="deck-speaker-plate"
-          aria-hidden="true"
-        >
-          <div class="speaker-grille">
-            <span v-for="dot in 24" :key="dot" class="speaker-dot"></span>
-          </div>
-          <div class="speaker-label">DIGITAL VOICE · HIGH CONTRAST LCD</div>
-        </div>
-        <template v-else-if="rowIndex === 0 && colIndex > 1 && colIndex <= 5"></template>
-
+  <!-- 上翻盖下沿：ON/OFF 与 F1-F4 银色硬件条形按键 -->
+  <div v-if="section === 'lid'" class="lid-control-bar">
+    <div class="lid-trim-line"></div>
+    <div class="lid-keys-grid">
+      <div class="lid-key-slot lid-power-slot">
+        <span class="lid-key-caption">ON/OFF</span>
         <button
-          v-else-if="key.label"
+          type="button"
+          class="lid-hw-btn"
+          :class="{ pressed: pressedKeys.has('lid-0') }"
+          aria-label="ON/OFF"
+          @pointerdown.prevent="handlePointerDown(lidKeys[0]!, 'lid-0')"
+          @pointerup.prevent="handlePointerUp(lidKeys[0]!, 'lid-0')"
+          @pointercancel="handlePointerUp(lidKeys[0]!, 'lid-0')"
+          @pointerleave="handlePointerUp(lidKeys[0]!, 'lid-0')"
+        >
+          <span class="hw-btn-pill"></span>
+        </button>
+      </div>
+
+      <div class="lid-spacer" aria-hidden="true"></div>
+
+      <div
+        v-for="(key, idx) in lidKeys.slice(1)"
+        :key="key.label"
+        class="lid-key-slot"
+      >
+        <span class="lid-key-caption">
+          <strong>{{ key.label }}</strong>
+          <span v-if="key.superscript" class="lid-key-sub">{{ key.superscript }}</span>
+        </span>
+        <button
+          type="button"
+          class="lid-hw-btn"
+          :class="{ pressed: pressedKeys.has(`lid-${idx + 1}`) }"
+          :aria-label="`${key.label} ${key.superscript}`"
+          @pointerdown.prevent="handlePointerDown(key, `lid-${idx + 1}`)"
+          @pointerup.prevent="handlePointerUp(key, `lid-${idx + 1}`)"
+          @pointercancel="handlePointerUp(key, `lid-${idx + 1}`)"
+          @pointerleave="handlePointerUp(key, `lid-${idx + 1}`)"
+        >
+          <span class="hw-btn-pill"></span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 下机身主键盘区 -->
+  <div v-else class="virtual-keyboard">
+    <!-- 顶排功能小键（发音/报时 + RESET孔 + 英汉~网络） -->
+    <div class="keyboard-row fun-row">
+      <div
+        v-for="(key, colIndex) in funRow"
+        :key="`fun-${colIndex}`"
+        class="key-cell fun-cell"
+      >
+        <template v-if="key.label">
+          <span class="deck-sup fun-sup">{{ key.superscript || '\u00A0' }}</span>
+          <button
+            type="button"
+            class="virtual-key"
+            :class="[...(key.classes || []), { pressed: pressedKeys.has(`fun-${colIndex}`) }]"
+            @pointerdown.prevent="handlePointerDown(key, `fun-${colIndex}`)"
+            @pointerup.prevent="handlePointerUp(key, `fun-${colIndex}`)"
+            @pointercancel="handlePointerUp(key, `fun-${colIndex}`)"
+            @pointerleave="handlePointerUp(key, `fun-${colIndex}`)"
+          >
+            <span class="key-label">{{ key.label }}</span>
+          </button>
+        </template>
+        <div v-else class="reset-pinhole-cell" aria-hidden="true">
+          <span class="reset-caption">RESET</span>
+          <span class="reset-hole"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 主字母、数字与导航键区（4 行） -->
+    <div v-for="(row, rowIndex) in mainRows" :key="rowIndex" class="keyboard-row main-row">
+      <div
+        v-for="(key, colIndex) in row"
+        :key="`${rowIndex}-${colIndex}`"
+        class="key-cell"
+      >
+        <span class="deck-sup">{{ key.superscript || '\u00A0' }}</span>
+        <button
           type="button"
           class="virtual-key"
           :class="[...(key.classes || []), { pressed: pressedKeys.has(`${rowIndex}-${colIndex}`) }]"
@@ -25,13 +93,43 @@
           @pointercancel="handlePointerUp(key, `${rowIndex}-${colIndex}`)"
           @pointerleave="handlePointerUp(key, `${rowIndex}-${colIndex}`)"
         >
-          <span v-if="key.subscript" class="key-subscript">{{ key.subscript }}</span>
-          <span v-if="key.superscript" class="key-superscript">{{ key.superscript }}</span>
-          <span class="key-label">{{ key.label }}</span>
+          <template v-if="key.classes?.includes('num-key')">
+            <span class="key-label">{{ key.label }}</span>
+            <span class="num-badge">{{ key.subscript }}</span>
+          </template>
+          <template v-else-if="key.icon">
+            <span class="key-icon" :aria-label="key.label">
+              <svg v-if="key.icon === 'pgup'" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <polygon points="8,1.5 14,7 2,7" />
+                <polygon points="8,8.5 14,14 2,14" />
+              </svg>
+              <svg v-else-if="key.icon === 'pgdn'" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <polygon points="2,2 14,2 8,7.5" />
+                <polygon points="2,9 14,9 8,14.5" />
+              </svg>
+              <svg v-else-if="key.icon === 'up'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+                <polygon points="8,3 14,13 2,13" />
+              </svg>
+              <svg v-else-if="key.icon === 'down'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+                <polygon points="2,3 14,3 8,13" />
+              </svg>
+              <svg v-else-if="key.icon === 'left'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+                <rect x="2" y="3" width="2" height="10" rx="0.5" />
+                <polygon points="13.5,2.5 5.5,8 13.5,13.5" />
+              </svg>
+              <svg v-else-if="key.icon === 'right'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+                <polygon points="2.5,2.5 10.5,8 2.5,13.5" />
+                <rect x="12" y="3" width="2" height="10" rx="0.5" />
+              </svg>
+            </span>
+            <span v-if="key.subscript" class="key-subscript">{{ key.subscript }}</span>
+          </template>
+          <template v-else>
+            <span class="key-label">{{ key.label }}</span>
+            <span v-if="key.subscript" class="key-subscript">{{ key.subscript }}</span>
+          </template>
         </button>
-
-        <div v-else class="empty-key" aria-hidden="true"></div>
-      </template>
+      </div>
     </div>
   </div>
 </template>
@@ -39,14 +137,20 @@
 <script setup lang="ts">
 import { reactive } from 'vue';
 
-const props = defineProps({
-  wasmInstance: {
-    type: Object,
-    default: () => ({}),
-  },
-});
+const props = withDefaults(
+  defineProps<{
+    wasmInstance?: Record<string, any> | null;
+    section?: 'lid' | 'deck';
+  }>(),
+  {
+    wasmInstance: null,
+    section: 'deck',
+  }
+);
 
 const pressedKeys = reactive(new Set<string>());
+
+type NavIcon = 'pgup' | 'pgdn' | 'up' | 'down' | 'left' | 'right';
 
 interface KeyData {
   label: string;
@@ -54,6 +158,7 @@ interface KeyData {
   superscript: string;
   sdlKeys: string[];
   classes?: string[];
+  icon?: NavIcon;
 }
 
 // SDL 键码映射
@@ -129,37 +234,38 @@ const SDLKeycodes: Record<string, number> = {
   SDLK_RSHIFT: 0x00000101,
 };
 
-const emptyKey: KeyData = { label: '', subscript: '', superscript: '', sdlKeys: [], classes: ['empty-key'] };
+// 上翻盖下沿按键
+const lidKeys: KeyData[] = [
+  { label: 'ON/OFF', subscript: '', superscript: '', sdlKeys: ['SDLK_F12'] },
+  { label: 'F1', subscript: '', superscript: '插入', sdlKeys: ['SDLK_F1'] },
+  { label: 'F2', subscript: '', superscript: '删除', sdlKeys: ['SDLK_F2'] },
+  { label: 'F3', subscript: '', superscript: '查找', sdlKeys: ['SDLK_F3'] },
+  { label: 'F4', subscript: '', superscript: '修改', sdlKeys: ['SDLK_F4'] },
+];
 
-// 键盘矩阵
-const keyMatrix: KeyData[][] = [
-  // Row 1
+const emptyKey: KeyData = { label: '', subscript: '', superscript: '', sdlKeys: [] };
+
+// 下机身第一排功能键（冰蓝发音键 + RESET + 淡绿功能键）
+const funRow: KeyData[] = [
+  { label: '发音', subscript: '', superscript: '', sdlKeys: ['SDLK_SEMICOLON'], classes: ['fun-key', 'fun-sky'] },
+  { label: '报时', subscript: '', superscript: '', sdlKeys: ['SDLK_QUOTE'], classes: ['fun-key', 'fun-sky'] },
+  emptyKey,
+  { label: '英汉', subscript: '', superscript: '汉英', sdlKeys: ['SDLK_F5'], classes: ['fun-key', 'fun-sage'] },
+  { label: '名片', subscript: '', superscript: '通讯', sdlKeys: ['SDLK_F6'], classes: ['fun-key', 'fun-sage'] },
+  { label: '计算', subscript: '', superscript: '换算', sdlKeys: ['SDLK_F7'], classes: ['fun-key', 'fun-sage'] },
+  { label: '行程', subscript: '', superscript: '记事', sdlKeys: ['SDLK_F8'], classes: ['fun-key', 'fun-sage'] },
+  { label: '资料', subscript: '', superscript: '游戏', sdlKeys: ['SDLK_F9'], classes: ['fun-key', 'fun-sage'] },
+  { label: '时间', subscript: '', superscript: '其他', sdlKeys: ['SDLK_F10'], classes: ['fun-key', 'fun-sage'] },
+  { label: '网络', subscript: '', superscript: '', sdlKeys: ['SDLK_F11'], classes: ['fun-key', 'fun-sage'] },
+];
+
+// 主键盘 4 行矩阵
+const mainRows: KeyData[][] = [
+  // Q row
   [
-    { label: 'ON/OFF', subscript: '', superscript: '', sdlKeys: ['SDLK_F12'], classes: ['power-key'] },
-    emptyKey, emptyKey, emptyKey, emptyKey, emptyKey,
-    { label: 'F1', subscript: '', superscript: '插入', sdlKeys: ['SDLK_F1'], classes: ['fn-small'] },
-    { label: 'F2', subscript: '', superscript: '删除', sdlKeys: ['SDLK_F2'], classes: ['fn-small'] },
-    { label: 'F3', subscript: '', superscript: '查找', sdlKeys: ['SDLK_F3'], classes: ['fn-small'] },
-    { label: 'F4', subscript: '', superscript: '修改', sdlKeys: ['SDLK_F4'], classes: ['fn-small'] },
-  ],
-  // Row 2
-  [
-    { label: '发音', subscript: '', superscript: '', sdlKeys: ['SDLK_SEMICOLON'], classes: ['fun-key'] },
-    { label: '报时', subscript: '', superscript: '', sdlKeys: ['SDLK_QUOTE'], classes: ['fun-key'] },
-    emptyKey,
-    { label: '英汉', subscript: '', superscript: '汉英', sdlKeys: ['SDLK_F5'], classes: ['fun-key'] },
-    { label: '名片', subscript: '', superscript: '通讯', sdlKeys: ['SDLK_F6'], classes: ['fun-key'] },
-    { label: '计算', subscript: '', superscript: '换算', sdlKeys: ['SDLK_F7'], classes: ['fun-key'] },
-    { label: '行程', subscript: '', superscript: '记事', sdlKeys: ['SDLK_F8'], classes: ['fun-key'] },
-    { label: '资料', subscript: '', superscript: '游戏', sdlKeys: ['SDLK_F9'], classes: ['fun-key'] },
-    { label: '时间', subscript: '', superscript: '其他', sdlKeys: ['SDLK_F10'], classes: ['fun-key'] },
-    { label: '网络', subscript: '', superscript: '', sdlKeys: ['SDLK_F11'], classes: ['fun-key'] },
-  ],
-  // Row 3 - Q row
-  [
-    { label: 'Q', subscript: 'sin', superscript: 'sin-1', sdlKeys: ['SDLK_q'] },
-    { label: 'W', subscript: 'cos', superscript: 'cos-1', sdlKeys: ['SDLK_w'] },
-    { label: 'E', subscript: 'tan', superscript: 'tan-1', sdlKeys: ['SDLK_e'] },
+    { label: 'Q', subscript: 'sin', superscript: 'sin⁻¹', sdlKeys: ['SDLK_q'] },
+    { label: 'W', subscript: 'cos', superscript: 'cos⁻¹', sdlKeys: ['SDLK_w'] },
+    { label: 'E', subscript: 'tan', superscript: 'tan⁻¹', sdlKeys: ['SDLK_e'] },
     { label: 'R', subscript: '1/X', superscript: 'hyp', sdlKeys: ['SDLK_r'] },
     { label: 'T', subscript: '7', superscript: '', sdlKeys: ['SDLK_t', 'SDLK_7'], classes: ['num-key'] },
     { label: 'Y', subscript: '8', superscript: '', sdlKeys: ['SDLK_y', 'SDLK_8'], classes: ['num-key'] },
@@ -168,20 +274,20 @@ const keyMatrix: KeyData[][] = [
     { label: 'O', subscript: '÷', superscript: '#', sdlKeys: ['SDLK_o'] },
     { label: 'P', subscript: 'MC', superscript: '☎', sdlKeys: ['SDLK_p'] },
   ],
-  // Row 4 - A row
+  // A row
   [
-    { label: 'A', subscript: 'log', superscript: '10x', sdlKeys: ['SDLK_a'] },
-    { label: 'S', subscript: 'ln', superscript: 'ex', sdlKeys: ['SDLK_s'] },
-    { label: 'D', subscript: 'Xʸ', superscript: 'y√x', sdlKeys: ['SDLK_d'] },
+    { label: 'A', subscript: 'log', superscript: '10ˣ', sdlKeys: ['SDLK_a'] },
+    { label: 'S', subscript: 'ln', superscript: 'eˣ', sdlKeys: ['SDLK_s'] },
+    { label: 'D', subscript: 'Xʸ', superscript: 'ʸ√x', sdlKeys: ['SDLK_d'] },
     { label: 'F', subscript: '√', superscript: 'X²', sdlKeys: ['SDLK_f'] },
     { label: 'G', subscript: '4', superscript: '', sdlKeys: ['SDLK_g', 'SDLK_4'], classes: ['num-key'] },
     { label: 'H', subscript: '5', superscript: '', sdlKeys: ['SDLK_h', 'SDLK_5'], classes: ['num-key'] },
     { label: 'J', subscript: '6', superscript: '', sdlKeys: ['SDLK_j', 'SDLK_6'], classes: ['num-key'] },
     { label: 'K', subscript: '±', superscript: '', sdlKeys: ['SDLK_k'] },
-    { label: 'L', subscript: 'x', superscript: '*', sdlKeys: ['SDLK_l'] },
+    { label: 'L', subscript: '×', superscript: '*', sdlKeys: ['SDLK_l'] },
     { label: '输入', subscript: 'MR', superscript: '', sdlKeys: ['SDLK_RETURN'], classes: ['enter-key'] },
   ],
-  // Row 5 - Z row
+  // Z row
   [
     { label: 'Z', subscript: '(', superscript: ')', sdlKeys: ['SDLK_z'] },
     { label: 'X', subscript: 'π', superscript: 'X!', sdlKeys: ['SDLK_x'] },
@@ -190,22 +296,22 @@ const keyMatrix: KeyData[][] = [
     { label: 'B', subscript: '1', superscript: '', sdlKeys: ['SDLK_b', 'SDLK_1'], classes: ['num-key'] },
     { label: 'N', subscript: '2', superscript: '', sdlKeys: ['SDLK_n', 'SDLK_2'], classes: ['num-key'] },
     { label: 'M', subscript: '3', superscript: '', sdlKeys: ['SDLK_m', 'SDLK_3'], classes: ['num-key'] },
-    { label: '↟', subscript: '税', superscript: '', sdlKeys: ['SDLK_COMMA'], classes: ['nav-key'] },
-    { label: '▲', subscript: '-', superscript: '', sdlKeys: ['SDLK_UP'], classes: ['nav-key'] },
-    { label: '↡', subscript: 'M-', superscript: '', sdlKeys: ['SDLK_SLASH'], classes: ['nav-key'] },
+    { label: '上翻页', subscript: '税', superscript: '', sdlKeys: ['SDLK_COMMA'], classes: ['nav-key'], icon: 'pgup' },
+    { label: '上', subscript: '-', superscript: '', sdlKeys: ['SDLK_UP'], classes: ['nav-key'], icon: 'up' },
+    { label: '下翻页', subscript: 'M-', superscript: '', sdlKeys: ['SDLK_SLASH'], classes: ['nav-key'], icon: 'pgdn' },
   ],
-  // Row 6 - Bottom row
+  // Bottom row
   [
-    { label: '求助', subscript: '', superscript: '', sdlKeys: ['SDLK_LEFTBRACKET'], classes: ['fun-key'] },
+    { label: '求助', subscript: '', superscript: '', sdlKeys: ['SDLK_LEFTBRACKET'], classes: ['help-key'] },
     { label: '中英数', subscript: '', superscript: 'SHIFT', sdlKeys: ['SDLK_RIGHTBRACKET'], classes: ['mod-key'] },
     { label: '输入法', subscript: '', superscript: '反查 CAPS', sdlKeys: ['SDLK_BACKSLASH'], classes: ['mod-key'] },
     { label: '跳出', subscript: 'AC', superscript: '', sdlKeys: ['SDLK_ESCAPE'], classes: ['esc-key'] },
     { label: '符号', subscript: '0', superscript: '继续', sdlKeys: ['SDLK_0'], classes: ['num-key', 'num-key-0'] },
-    { label: '.', subscript: '.', superscript: '-', sdlKeys: ['SDLK_PERIOD'] },
+    { label: '.', subscript: '', superscript: '-', sdlKeys: ['SDLK_PERIOD'] },
     { label: '空格', subscript: '=', superscript: '✓', sdlKeys: ['SDLK_EQUALS', 'SDLK_SPACE'], classes: ['mod-key'] },
-    { label: '◀', subscript: '', superscript: '', sdlKeys: ['SDLK_LEFT'], classes: ['nav-key'] },
-    { label: '▼', subscript: '+', superscript: '', sdlKeys: ['SDLK_DOWN'], classes: ['nav-key'] },
-    { label: '▶', subscript: 'M+', superscript: '', sdlKeys: ['SDLK_RIGHT'], classes: ['nav-key'] },
+    { label: '左', subscript: '', superscript: '', sdlKeys: ['SDLK_LEFT'], classes: ['nav-key'], icon: 'left' },
+    { label: '下', subscript: '+', superscript: '', sdlKeys: ['SDLK_DOWN'], classes: ['nav-key'], icon: 'down' },
+    { label: '右', subscript: 'M+', superscript: '', sdlKeys: ['SDLK_RIGHT'], classes: ['nav-key'], icon: 'right' },
   ],
 ];
 
@@ -221,7 +327,6 @@ function handlePointerUp(key: KeyData, keyId: string) {
   simulateSDLKeyEvent(key.sdlKeys, false);
 }
 
-// 模拟SDL按键事件
 function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
   if (!props.wasmInstance) {
     return;
@@ -230,9 +335,9 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
   let injectKeyFunction: ((key: number, down: number) => void) | null = null;
   try {
     injectKeyFunction = props.wasmInstance.cwrap('injectVirtualKeyEvent', null, ['number', 'number']);
-  } catch (e) {
+  } catch {
     if (typeof props.wasmInstance._injectVirtualKeyEvent === 'function') {
-      injectKeyFunction = (key, down) => props.wasmInstance._injectVirtualKeyEvent(key, down);
+      injectKeyFunction = (key, down) => props.wasmInstance!._injectVirtualKeyEvent(key, down);
     }
   }
 
@@ -250,89 +355,204 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
 </script>
 
 <style scoped lang="less">
+/* ==================== 上翻盖下沿银色功能键条 ==================== */
+.lid-control-bar {
+  background: linear-gradient(180deg, #dcdfe4 0%, #cfd3da 55%, #c2c6ce 100%);
+  border-top: 1px solid #9da2ac;
+  padding: 6px 26px 9px;
+  position: relative;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.lid-trim-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 24px;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(60, 66, 78, 0.25), rgba(60, 66, 78, 0.45) 50%, rgba(60, 66, 78, 0.25));
+  pointer-events: none;
+}
+
+.lid-keys-grid {
+  display: grid;
+  grid-template-columns: 96px 1fr repeat(4, 86px);
+  gap: 14px;
+  align-items: end;
+  position: relative;
+  z-index: 1;
+}
+
+.lid-key-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.lid-key-caption {
+  font-size: 12px;
+  font-weight: 600;
+  color: #363c48;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+
+  strong {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    color: #242933;
+  }
+
+  .lid-key-sub {
+    font-weight: 500;
+    color: #464e5c;
+  }
+}
+
+.lid-hw-btn {
+  width: 68px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 5px;
+  border: 1px solid #757b86;
+  background: linear-gradient(180deg, #7f8591 0%, #646a76 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.45),
+    0 1px 0 rgba(255, 255, 255, 0.65);
+
+  .hw-btn-pill {
+    width: 100%;
+    height: 100%;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #f6f7fa 0%, #d8dce3 55%, #b8bec9 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.95),
+      0 1px 2px rgba(0, 0, 0, 0.35);
+    transition: transform 0.06s ease, filter 0.08s ease;
+  }
+
+  &:hover .hw-btn-pill {
+    filter: brightness(1.04);
+  }
+
+  &:active .hw-btn-pill,
+  &.pressed .hw-btn-pill {
+    transform: translateY(1px) scaleY(0.92);
+    background: linear-gradient(180deg, #c6cbd4 0%, #dce0e7 100%);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.32);
+  }
+}
+
+/* ==================== 下机身珍珠白面板键盘 ==================== */
 .virtual-keyboard {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 12px 14px;
-  background: linear-gradient(180deg, #9ca2ad 0%, #adb3bd 18%, #a2a8b2 100%);
-  border-radius: 12px;
+  gap: 10px;
+  padding: 12px 14px 10px;
   width: 100%;
-  box-shadow:
-    inset 0 2px 5px rgba(24, 28, 36, 0.34),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.55);
   touch-action: manipulation;
   user-select: none;
 
   .keyboard-row {
     display: grid;
     grid-template-columns: repeat(10, minmax(0, 1fr));
-    gap: 8px;
-    align-items: stretch;
+    gap: 11px;
+    align-items: end;
   }
 
-  .deck-speaker-plate {
-    grid-column: span 5;
+  .fun-row {
+    margin-bottom: 6px;
+  }
+
+  .key-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .deck-sup {
+    font-size: 12px;
+    font-weight: 600;
+    color: #5b6d8f;
+    line-height: 1.1;
+    height: 14px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 0 18px;
-    border-radius: 8px;
-    background: linear-gradient(180deg, rgba(30, 35, 44, 0.08) 0%, rgba(255, 255, 255, 0.14) 100%);
-    border: 1px solid rgba(28, 34, 44, 0.12);
-    box-shadow: inset 0 1px 2px rgba(20, 24, 32, 0.12);
+    justify-content: center;
+    white-space: nowrap;
+    letter-spacing: 0.01em;
   }
 
-  .speaker-grille {
-    display: grid;
-    grid-template-columns: repeat(8, 5px);
-    grid-template-rows: repeat(3, 5px);
-    gap: 4px;
+  .fun-sup {
+    font-size: 13px;
+    font-weight: 600;
+    color: #52739e;
+    height: 16px;
   }
 
-  .speaker-dot {
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: #353b46;
-    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  /* RESET 隐藏小孔 */
+  .reset-pinhole-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 50px;
   }
 
-  .speaker-label {
+  .reset-caption {
     font-family: var(--font-mono);
     font-size: 10px;
     font-weight: 700;
-    letter-spacing: 0.14em;
-    color: #424957;
-    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+    letter-spacing: 0.08em;
+    color: #6b7280;
   }
 
-  .empty-key {
-    height: 54px;
-    pointer-events: none;
+  .reset-hole {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 40% 35%, #555c68 0%, #1c2028 75%);
+    box-shadow:
+      inset 0 1px 2px rgba(0, 0, 0, 0.8),
+      0 1px 0 rgba(255, 255, 255, 0.85);
   }
 
+  /* 标准拉丝银灰键帽 */
   .virtual-key {
-    height: 54px;
-    padding: 4px 6px;
-    background: linear-gradient(180deg, #fafbfc 0%, #edeff3 65%, #e2e5eb 100%);
-    border: 1px solid #8a909b;
-    border-radius: 8px;
-    color: #1f242d;
+    width: 100%;
+    height: 48px;
+    padding: 4px 8px;
+    background: linear-gradient(180deg, #e7eaef 0%, #d4d8e0 55%, #c4c9d3 100%);
+    border: 1px solid #9ba1ad;
+    border-radius: 9px;
+    color: #202530;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     justify-content: center;
     align-items: center;
+    gap: 4px;
     font-family: var(--font-sans);
-    font-size: 19px;
+    font-size: 20px;
     cursor: pointer;
     user-select: none;
     position: relative;
     transition: transform 0.06s ease, box-shadow 0.06s ease, filter 0.1s ease;
     box-shadow:
-      0 3px 0 #7b818c,
-      0 4px 6px rgba(18, 22, 30, 0.24),
-      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      0 3px 0 #8a909c,
+      0 5px 7px rgba(24, 30, 42, 0.16),
+      inset 0 1px 0 rgba(255, 255, 255, 0.88);
 
     &:hover {
       filter: brightness(1.03);
@@ -342,193 +562,186 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
     &.pressed {
       transform: translateY(2px);
       box-shadow:
-        0 1px 0 #7b818c,
-        0 1px 2px rgba(18, 22, 30, 0.25),
-        inset 0 1px 2px rgba(0, 0, 0, 0.08);
+        0 1px 0 #8a909c,
+        0 1px 2px rgba(24, 30, 42, 0.18),
+        inset 0 1px 2px rgba(0, 0, 0, 0.12);
     }
   }
 
-  /* 电源键 */
-  .power-key {
-    background: linear-gradient(180deg, #3c4352 0%, #2a303c 100%);
-    border-color: #1c2029;
-    color: #f8fafc;
-    font-size: 13px;
-    letter-spacing: 0.04em;
-    box-shadow:
-      0 3px 0 #191d26,
-      0 4px 6px rgba(18, 22, 30, 0.3),
-      inset 0 1px 0 rgba(255, 255, 255, 0.22);
-
-    &:active,
-    &.pressed {
-      box-shadow:
-        0 1px 0 #191d26,
-        0 1px 2px rgba(18, 22, 30, 0.3);
-    }
-  }
-
-  /* F1-F4 顶部功能键 */
-  .fn-small {
-    background: linear-gradient(180deg, #eef0f4 0%, #dcdfe6 100%);
-    font-size: 16px;
-  }
-
-  /* 蓝底功能键（文曲星标志性钴蓝） */
+  /* 顶部细长椭圆功能键 */
   .fun-key {
-    background: linear-gradient(180deg, #2559ad 0%, #19448d 65%, #143875 100%);
-    border-color: #0f2b5c;
-    color: #ffffff;
+    height: 34px;
+    border-radius: 10px;
     font-size: 16px;
-    flex-direction: column-reverse;
-    gap: 1px;
+    padding: 0 6px;
+
+    .key-label {
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+  }
+
+  /* 发音 / 报时：柔和冰蓝色 */
+  .fun-sky {
+    background: linear-gradient(180deg, #9ad0ec 0%, #74b8df 60%, #60a7d1 100%);
+    border-color: #4d8fb8;
+    color: #163650;
     box-shadow:
-      0 3px 0 #0e2854,
-      0 4px 6px rgba(14, 24, 44, 0.3),
-      inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      0 3px 0 #4582a8,
+      0 4px 6px rgba(24, 52, 76, 0.18),
+      inset 0 1px 0 rgba(255, 255, 255, 0.7);
 
     &:active,
     &.pressed {
       box-shadow:
-        0 1px 0 #0e2854,
-        0 1px 2px rgba(14, 24, 44, 0.3);
-    }
-
-    .key-label {
-      width: 100%;
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      line-height: 1.15;
-    }
-
-    .key-superscript {
-      position: static;
-      font-size: 12px;
-      font-weight: 500;
-      color: #bfd6ff;
-      line-height: 1.1;
+        0 1px 0 #4582a8,
+        0 1px 2px rgba(24, 52, 76, 0.18);
     }
   }
 
-  /* 嵌入式数字区按键 */
+  /* 英汉~网络：柔和鼠尾草绿 */
+  .fun-sage {
+    background: linear-gradient(180deg, #bad2a6 0%, #9ebb87 60%, #8aa972 100%);
+    border-color: #6f8e58;
+    color: #1f3317;
+    box-shadow:
+      0 3px 0 #627e4c,
+      0 4px 6px rgba(32, 52, 24, 0.16),
+      inset 0 1px 0 rgba(255, 255, 255, 0.65);
+
+    &:active,
+    &.pressed {
+      box-shadow:
+        0 1px 0 #627e4c,
+        0 1px 2px rgba(32, 52, 24, 0.16);
+    }
+  }
+
+  /* 嵌入式数字双色键帽（左银灰 + 右薰衣草靛蓝） */
   .num-key {
-    flex-direction: row-reverse;
-    padding: 4px 5px;
-    gap: 4px;
+    padding: 0;
+    overflow: hidden;
+    gap: 0;
 
     .key-label {
-      font-size: 21px;
       flex: 1;
       height: 100%;
+      font-size: 21px;
       display: inline-flex;
-      justify-content: center;
       align-items: center;
+      justify-content: center;
+      color: #202530;
     }
 
-    .key-subscript {
-      position: static;
+    .num-badge {
       flex: 1;
-      height: 82%;
-      font-size: 20px;
+      height: 100%;
+      font-size: 21px;
       font-weight: 700;
-      display: flex;
-      justify-content: center;
+      display: inline-flex;
       align-items: center;
-      background: linear-gradient(180deg, #2355a6 0%, #173e80 100%);
-      border-radius: 5px;
+      justify-content: center;
+      background: linear-gradient(180deg, #7e7fd1 0%, #6566be 62%, #5556ab 100%);
       color: #ffffff;
-      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
-    }
-
-    .key-superscript {
-      top: 3px;
-      left: 6px;
-      right: auto;
-      font-size: 10px;
-      color: #b45309;
+      box-shadow:
+        inset 1px 0 0 rgba(255, 255, 255, 0.25),
+        inset 0 1px 0 rgba(255, 255, 255, 0.32);
     }
   }
 
   .num-key-0 {
     .key-label {
-      font-size: 14px;
-      align-items: flex-end;
-      padding-bottom: 5px;
+      font-size: 15px;
     }
   }
 
-  /* 输入 / Enter 键 */
+  /* 输入（Enter）键：NC2600C 经典青蓝强调色 */
   .enter-key {
-    background: linear-gradient(180deg, #f3a67b 0%, #e48957 68%, #d67846 100%);
-    border-color: #a8562b;
-    color: #2b1408;
-    font-size: 17px;
+    background: linear-gradient(180deg, #93d3ec 0%, #6ebde0 62%, #58aad0 100%);
+    border-color: #468eb2;
+    color: #13364a;
+    font-size: 16px;
     box-shadow:
-      0 3px 0 #964b23,
-      0 4px 6px rgba(32, 16, 8, 0.26),
-      inset 0 1px 0 rgba(255, 240, 228, 0.65);
+      0 3px 0 #3f81a3,
+      0 5px 7px rgba(20, 52, 74, 0.2),
+      inset 0 1px 0 rgba(255, 255, 255, 0.72);
 
     .key-subscript {
-      color: #5c270c;
+      color: #1d4e6b;
     }
 
     &:active,
     &.pressed {
       box-shadow:
-        0 1px 0 #964b23,
-        0 1px 2px rgba(32, 16, 8, 0.26);
+        0 1px 0 #3f81a3,
+        0 1px 2px rgba(20, 52, 74, 0.2);
     }
   }
 
-  /* 跳出键 */
+  /* 求助键：轻柔蓝灰 */
+  .help-key {
+    background: linear-gradient(180deg, #b5c7e6 0%, #99b0d8 62%, #869fc9 100%);
+    border-color: #6c84ae;
+    color: #1b2f52;
+    font-size: 16px;
+    box-shadow:
+      0 3px 0 #5f769e,
+      0 4px 6px rgba(24, 40, 72, 0.16),
+      inset 0 1px 0 rgba(255, 255, 255, 0.65);
+
+    &:active,
+    &.pressed {
+      box-shadow:
+        0 1px 0 #5f769e,
+        0 1px 2px rgba(24, 40, 72, 0.16);
+    }
+  }
+
+  /* 跳出键：柔和暖米灰 */
   .esc-key {
-    background: linear-gradient(180deg, #f5eceb 0%, #ead8d5 100%);
-    color: #7c241c;
+    background: linear-gradient(180deg, #efe4e1 0%, #e1d0cc 62%, #d3beb9 100%);
+    border-color: #aa918b;
+    color: #6b2920;
     font-size: 16px;
   }
 
-  /* 修饰键 & 方向键 */
   .mod-key {
     font-size: 15px;
   }
 
   .nav-key {
-    background: linear-gradient(180deg, #eef1f7 0%, #dce2ec 100%);
-    color: #1b3664;
-    font-size: 18px;
+    background: linear-gradient(180deg, #e7eaef 0%, #d4d8e0 55%, #c4c9d3 100%);
+    color: #c86d2d;
+    gap: 6px;
+
+    .key-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+    }
+
+    .key-subscript {
+      color: #2f3a4d;
+      font-size: 13px;
+      font-weight: 700;
+      align-self: center;
+      margin-bottom: 0;
+    }
   }
 
   .key-label {
     font-weight: 700;
     line-height: 1;
-    margin-top: 8px;
-  }
-
-  .power-key .key-label,
-  .fun-key .key-label,
-  .num-key .key-label {
-    margin-top: 0;
   }
 
   .key-subscript {
     font-size: 11px;
     font-weight: 600;
-    color: #2c5ca8;
-    position: absolute;
-    top: 3px;
-    left: 5px;
+    color: #465775;
     line-height: 1;
-  }
-
-  .key-superscript {
-    font-size: 11px;
-    font-weight: 600;
-    color: #b45309;
-    position: absolute;
-    top: 3px;
-    right: 5px;
-    line-height: 1;
+    align-self: flex-end;
+    margin-bottom: 4px;
   }
 }
 </style>

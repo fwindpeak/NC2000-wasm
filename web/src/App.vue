@@ -78,8 +78,8 @@ const currentRom = ref('nc2000');
 const currentZoom = ref(1.0);
 const isFitMode = ref(true);
 const autoFitEnabled = ref(true);
-const deviceBaseWidth = ref(1028);
-const deviceBaseHeight = ref(840);
+const deviceBaseWidth = ref(996);
+const deviceBaseHeight = ref(990);
 
 const statusText = ref('正在初始化...');
 const progressValue = ref(0);
@@ -157,8 +157,8 @@ function fitToScreen() {
   if (!stageViewportRef.value || !deviceRef.value) return;
   measureDeviceBaseSize();
 
-  const padX = isDesktop.value ? 36 : 12;
-  const padY = isDesktop.value ? 28 : 12;
+  const padX = isDesktop.value ? 32 : 8;
+  const padY = isDesktop.value ? 24 : 10;
   const availableWidth = Math.max(240, stageViewportRef.value.clientWidth - padX);
   const availableHeight = Math.max(200, stageViewportRef.value.clientHeight - padY);
 
@@ -602,16 +602,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div
-    class="workspace-shell"
-    :class="{
-      'is-desktop': isDesktop,
-      'is-mobile': !isDesktop,
-      'sidebar-open': isSidebarOpen,
-    }"
-    @dragover.prevent
-    @drop.prevent="handleGlobalDrop"
-  >
+  <div class="workspace-shell" :class="{
+    'is-desktop': isDesktop,
+    'is-mobile': !isDesktop,
+    'sidebar-open': isSidebarOpen,
+  }" @dragover.prevent @drop.prevent="handleGlobalDrop">
     <!-- 左侧菜单栏：PC 常驻可收起，移动端抽屉 -->
     <aside class="sidebar" :class="{ open: isSidebarOpen }" aria-label="模拟器控制面板">
       <div class="sidebar-inner">
@@ -620,17 +615,13 @@ onUnmounted(() => {
             <span class="brand-dot" :class="{ active: isRunning }"></span>
             <div>
               <h1 class="brand-title">WQXSIM</h1>
-              <p class="brand-sub">文曲星仿真工作台</p>
+              <p class="brand-sub">文曲星模拟器</p>
             </div>
           </div>
-          <button
-            type="button"
-            class="icon-btn"
-            :title="isDesktop ? '收起侧边栏' : '关闭菜单'"
-            aria-label="收起侧边栏"
-            @click="closeSidebar"
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button type="button" class="icon-btn" :title="isDesktop ? '收起侧边栏' : '关闭菜单'" aria-label="收起侧边栏"
+            @click="closeSidebar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
               <template v-if="isDesktop">
                 <rect x="3" y="3" width="18" height="18" rx="3" />
                 <line x1="9" y1="3" x2="9" y2="21" />
@@ -649,17 +640,21 @@ onUnmounted(() => {
           <section class="menu-group" :class="{ expanded: openGroups.rom }">
             <button type="button" class="group-header" :aria-expanded="openGroups.rom" @click="toggleGroup('rom')">
               <span class="group-title-wrap">
-                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="4" y="4" width="16" height="16" rx="2" />
                   <rect x="9" y="9" width="6" height="6" />
-                  <line x1="9" y1="1" x2="9" y2="4" /><line x1="15" y1="1" x2="15" y2="4" />
-                  <line x1="9" y1="20" x2="9" y2="23" /><line x1="15" y1="20" x2="15" y2="23" />
+                  <line x1="9" y1="1" x2="9" y2="4" />
+                  <line x1="15" y1="1" x2="15" y2="4" />
+                  <line x1="9" y1="20" x2="9" y2="23" />
+                  <line x1="15" y1="20" x2="15" y2="23" />
                 </svg>
                 <span class="group-title">ROM 与机型</span>
               </span>
               <span class="group-meta">
                 <span class="group-pill">{{ currentRom.toUpperCase().slice(0, 8) }}</span>
-                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="6 9 12 15 18 9" />
                 </svg>
               </span>
@@ -673,7 +668,8 @@ onUnmounted(() => {
                       {{ config.name }}
                     </option>
                   </select>
-                  <button type="button" class="ui-btn primary shrink-0" :disabled="!wasmInstance" @click="applyRomChange">
+                  <button type="button" class="ui-btn primary shrink-0" :disabled="!wasmInstance"
+                    @click="applyRomChange">
                     切换
                   </button>
                 </div>
@@ -685,9 +681,11 @@ onUnmounted(() => {
 
           <!-- 分组 2: 显示与缩放 -->
           <section class="menu-group" :class="{ expanded: openGroups.display }">
-            <button type="button" class="group-header" :aria-expanded="openGroups.display" @click="toggleGroup('display')">
+            <button type="button" class="group-header" :aria-expanded="openGroups.display"
+              @click="toggleGroup('display')">
               <span class="group-title-wrap">
-                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <rect x="2" y="3" width="20" height="14" rx="2" />
                   <line x1="8" y1="21" x2="16" y2="21" />
                   <line x1="12" y1="17" x2="12" y2="21" />
@@ -696,7 +694,8 @@ onUnmounted(() => {
               </span>
               <span class="group-meta">
                 <span class="group-pill">{{ Math.round(currentZoom * 100) }}%</span>
-                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="6 9 12 15 18 9" />
                 </svg>
               </span>
@@ -707,16 +706,8 @@ onUnmounted(() => {
                   <label for="zoom-slider" class="field-label">机身缩放比例</label>
                   <span class="zoom-value">{{ Math.round(currentZoom * 100) }}%</span>
                 </div>
-                <input
-                  id="zoom-slider"
-                  type="range"
-                  min="0.25"
-                  max="2"
-                  step="0.05"
-                  :value="currentZoom"
-                  class="ui-range"
-                  @input="handleZoomSliderChange"
-                />
+                <input id="zoom-slider" type="range" min="0.25" max="2" step="0.05" :value="currentZoom"
+                  class="ui-range" @input="handleZoomSliderChange" />
                 <div class="zoom-actions">
                   <button type="button" class="ui-btn subtle" @click="resetZoom">100% 原尺寸</button>
                   <button type="button" class="ui-btn subtle" @click="enableFitMode">适配窗口</button>
@@ -731,44 +722,44 @@ onUnmounted(() => {
 
           <!-- 分组 3: 快捷控制与命令 -->
           <section class="menu-group" :class="{ expanded: openGroups.console }">
-            <button type="button" class="group-header" :aria-expanded="openGroups.console" @click="toggleGroup('console')">
+            <button type="button" class="group-header" :aria-expanded="openGroups.console"
+              @click="toggleGroup('console')">
               <span class="group-title-wrap">
-                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="4 17 10 11 4 5" />
                   <line x1="12" y1="19" x2="20" y2="19" />
                 </svg>
                 <span class="group-title">快捷控制与命令</span>
               </span>
               <span class="group-meta">
-                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="6 9 12 15 18 9" />
                 </svg>
               </span>
             </button>
             <div v-show="openGroups.console" class="group-body">
               <div class="quick-cmd-bar">
-                <button type="button" class="chip-btn" :disabled="!wasmInstance" @click="executeWqxCommand('sync_time')">同步时间</button>
-                <button type="button" class="chip-btn" :disabled="!wasmInstance" @click="executeWqxCommand('warm_reset')">热复位</button>
-                <button type="button" class="chip-btn" :disabled="!wasmInstance" @click="executeWqxCommand('save_flash')">保存闪存</button>
-                <button type="button" class="chip-btn" :disabled="!wasmInstance" @click="executeWqxCommand('speed 1')">1x 速度</button>
-                <button type="button" class="chip-btn" :disabled="!wasmInstance" @click="executeWqxCommand('speed 2')">2x 速度</button>
+                <button type="button" class="chip-btn" :disabled="!wasmInstance"
+                  @click="executeWqxCommand('sync_time')">同步时间</button>
+                <button type="button" class="chip-btn" :disabled="!wasmInstance"
+                  @click="executeWqxCommand('warm_reset')">热复位</button>
+                <button type="button" class="chip-btn" :disabled="!wasmInstance"
+                  @click="executeWqxCommand('save_flash')">保存闪存</button>
+                <button type="button" class="chip-btn" :disabled="!wasmInstance"
+                  @click="executeWqxCommand('speed 1')">1x
+                  速度</button>
+                <button type="button" class="chip-btn" :disabled="!wasmInstance"
+                  @click="executeWqxCommand('speed 2')">2x
+                  速度</button>
               </div>
 
               <div class="command-input-row">
-                <input
-                  v-model="commandText"
-                  type="text"
-                  placeholder="输入命令，如 speed 2 / sync_time"
-                  class="ui-input mono"
-                  @keydown="handleCommandKeydown"
-                  @keyup.enter="sendCommand"
-                />
-                <button
-                  type="button"
-                  class="ui-btn primary shrink-0"
-                  :disabled="!wasmInstance || !commandText.trim()"
-                  @click="sendCommand"
-                >
+                <input v-model="commandText" type="text" placeholder="输入命令，如 speed 2 / sync_time" class="ui-input mono"
+                  @keydown="handleCommandKeydown" @keyup.enter="sendCommand" />
+                <button type="button" class="ui-btn primary shrink-0" :disabled="!wasmInstance || !commandText.trim()"
+                  @click="sendCommand">
                   发送
                 </button>
               </div>
@@ -776,13 +767,8 @@ onUnmounted(() => {
               <div v-if="commandHistory.length > 0" class="command-history">
                 <div class="sub-label">历史命令（点击回填，支持 ↑/↓）</div>
                 <div class="history-chips">
-                  <button
-                    v-for="(cmd, index) in commandHistory.slice(-5).reverse()"
-                    :key="index"
-                    type="button"
-                    class="history-chip"
-                    @click="fillCommand(cmd)"
-                  >
+                  <button v-for="(cmd, index) in commandHistory.slice(-5).reverse()" :key="index" type="button"
+                    class="history-chip" @click="fillCommand(cmd)">
                     {{ cmd }}
                   </button>
                 </div>
@@ -793,28 +779,24 @@ onUnmounted(() => {
                   <button type="button" class="link-btn" @click="showOutputLog = !showOutputLog">
                     {{ showOutputLog ? '收起输出日志' : '展开输出日志' }}
                   </button>
-                  <button v-if="showOutputLog && outputText" type="button" class="link-btn muted" @click="clearOutputLog">
+                  <button v-if="showOutputLog && outputText" type="button" class="link-btn muted"
+                    @click="clearOutputLog">
                     清空
                   </button>
                 </div>
-                <textarea
-                  v-show="showOutputLog"
-                  ref="outputRef"
-                  :value="outputText"
-                  readonly
-                  rows="5"
-                  class="output-log-textarea"
-                  placeholder="模拟器命令输出日志..."
-                ></textarea>
+                <textarea v-show="showOutputLog" ref="outputRef" :value="outputText" readonly rows="5"
+                  class="output-log-textarea" placeholder="模拟器命令输出日志..."></textarea>
               </div>
             </div>
           </section>
 
           <!-- 分组 4: 文曲星文件传输 -->
           <section class="menu-group" :class="{ expanded: openGroups.transfer }">
-            <button type="button" class="group-header" :aria-expanded="openGroups.transfer" @click="toggleGroup('transfer')">
+            <button type="button" class="group-header" :aria-expanded="openGroups.transfer"
+              @click="toggleGroup('transfer')">
               <span class="group-title-wrap">
-                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                   <polyline points="17 8 12 3 7 8" />
                   <line x1="12" y1="3" x2="12" y2="15" />
@@ -823,19 +805,16 @@ onUnmounted(() => {
               </span>
               <span class="group-meta">
                 <span class="group-pill">put / get</span>
-                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="6 9 12 15 18 9" />
                 </svg>
               </span>
             </button>
             <div v-show="openGroups.transfer" class="group-body">
-              <FileTransfer
-                :wasm-instance="wasmInstance"
-                :wasm-ready="Boolean(wasmInstance)"
-                :send-command="executeWqxCommand"
-                :on-output="onOutput"
-                @vfs-changed="fileManagerRef?.refreshCurrentDirectory()"
-              />
+              <FileTransfer :wasm-instance="wasmInstance" :wasm-ready="Boolean(wasmInstance)"
+                :send-command="executeWqxCommand" :on-output="onOutput"
+                @vfs-changed="fileManagerRef?.refreshCurrentDirectory()" />
             </div>
           </section>
 
@@ -843,14 +822,16 @@ onUnmounted(() => {
           <section class="menu-group" :class="{ expanded: openGroups.vfs }">
             <button type="button" class="group-header" :aria-expanded="openGroups.vfs" @click="toggleGroup('vfs')">
               <span class="group-title-wrap">
-                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
                 </svg>
                 <span class="group-title">虚拟文件系统</span>
               </span>
               <span class="group-meta">
                 <span class="group-pill">VFS</span>
-                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="6 9 12 15 18 9" />
                 </svg>
               </span>
@@ -864,26 +845,16 @@ onUnmounted(() => {
     </aside>
 
     <!-- 移动端抽屉遮罩层（仅移动端显示，PC 无蒙层） -->
-    <div
-      v-if="!isDesktop"
-      class="drawer-overlay"
-      :class="{ show: isSidebarOpen }"
-      @click="closeSidebar"
-    ></div>
+    <div v-if="!isDesktop" class="drawer-overlay" :class="{ show: isSidebarOpen }" @click="closeSidebar"></div>
 
     <!-- 右侧主工作区（PC 上始终可直接操作） -->
     <main class="stage-area">
       <header class="stage-topbar">
         <div class="topbar-left">
-          <button
-            v-if="!isSidebarOpen || !isDesktop"
-            type="button"
-            class="sidebar-trigger"
-            :aria-expanded="isSidebarOpen"
-            aria-label="打开控制面板"
-            @click="toggleSidebar"
-          >
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <button v-if="!isSidebarOpen || !isDesktop" type="button" class="sidebar-trigger"
+            :aria-expanded="isSidebarOpen" aria-label="打开控制面板" @click="toggleSidebar">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="3" width="18" height="18" rx="3" />
               <line x1="9" y1="3" x2="9" y2="21" />
             </svg>
@@ -902,22 +873,13 @@ onUnmounted(() => {
             <span class="boot-status-text">{{ statusText }}</span>
           </div>
           <div class="quick-zoom-bar">
-            <button
-              type="button"
-              class="topbar-pill"
-              :class="{ active: autoFitEnabled }"
-              title="自适应当前视口"
-              @click="enableFitMode"
-            >
+            <button type="button" class="topbar-pill" :class="{ active: autoFitEnabled }" title="自适应当前视口"
+              @click="enableFitMode">
               适配
             </button>
-            <button
-              type="button"
-              class="topbar-pill"
-              :class="{ active: !autoFitEnabled && Math.abs(currentZoom - 1) < 0.01 }"
-              title="100% 原始尺寸"
-              @click="resetZoom"
-            >
+            <button type="button" class="topbar-pill"
+              :class="{ active: !autoFitEnabled && Math.abs(currentZoom - 1) < 0.01 }" title="100% 原始尺寸"
+              @click="resetZoom">
               {{ Math.round(currentZoom * 100) }}%
             </button>
           </div>
@@ -932,53 +894,44 @@ onUnmounted(() => {
       <div ref="stageViewportRef" class="stage-viewport">
         <div class="zoom-sizer" :style="zoomSizerStyle">
           <div ref="deviceRef" class="wqx-device" :style="zoomTransformStyle">
-            <!-- 上翻盖：液晶屏面板 -->
+            <!-- 上翻盖：超窄边金属框 + 液晶屏 + 底部硬件功能条 -->
             <div class="wqx-lid">
-              <div class="lid-fascia">
-                <div class="lid-brand">
-                  <span class="brand-en">GOLDEN</span>
-                  <span class="brand-sep">·</span>
-                  <span class="brand-cn">文曲星</span>
-                </div>
-                <div class="lid-model-group">
-                  <span class="model-tag">NC2000</span>
-                  <span class="power-led" :class="{ on: isRunning, booting: showSpinner }" title="电源指示灯"></span>
-                </div>
-              </div>
+              <div class="lid-latch" aria-hidden="true"></div>
 
-              <!-- 烟熏玻璃屏框（严格保持 972x435 画布尺寸不缩小） -->
+              <!-- 烟熏灰金属屏框（极窄左右边，严格保持 972x435 画布全宽） -->
               <div class="wqx-lens">
                 <div class="lcd-cavity">
-                  <canvas
-                    ref="canvasRef"
-                    class="emscripten"
-                    oncontextmenu="event.preventDefault()"
-                    tabindex="-1"
-                    width="972"
-                    height="435"
-                  ></canvas>
+                  <canvas ref="canvasRef" class="emscripten" oncontextmenu="event.preventDefault()" tabindex="-1"
+                    width="972" height="435"></canvas>
                 </div>
                 <div class="screen_num" aria-hidden="true">
                   <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9]" :key="n">{{ n }}</span>
                 </div>
               </div>
+
+              <!-- 上盖底部银色硬件按键区（ON/OFF 与 F1~F4） -->
+              <VirtualKeyboard :wasmInstance="wasmInstance" section="lid" />
             </div>
 
-            <!-- 翻盖转轴：无缝连接屏幕与键盘 -->
+            <!-- 翻盖转轴：左右香槟银铰链 + 中央衔接桥 -->
             <div class="wqx-hinge" aria-hidden="true">
               <span class="hinge-knuckle left"></span>
-              <span class="hinge-bar"></span>
+              <span class="hinge-bridge"></span>
               <span class="hinge-knuckle right"></span>
             </div>
 
-            <!-- 下机身：键盘面板 -->
+            <!-- 下机身：珍珠白外壳 + 顶部扬声器银面板 + 舒展键盘区 -->
             <div class="wqx-deck">
-              <VirtualKeyboard :wasmInstance="wasmInstance" />
-              <div class="deck-footer" aria-hidden="true">
-                <span class="deck-engraving">ELECTRONIC DICTIONARY · DIGITAL AUDIO</span>
-                <span class="deck-groove"></span>
-                <span class="deck-engraving">WASM EDITION</span>
+              <div class="deck-speaker-panel" aria-hidden="true">
+                <div class="speaker-matrix">
+                  <span v-for="dot in 84" :key="dot" class="speaker-hole"></span>
+                </div>
+                <div class="deck-status-strip">
+                  <span class="power-led" :class="{ on: isRunning, booting: showSpinner }" title="运行指示灯"></span>
+                </div>
               </div>
+
+              <VirtualKeyboard :wasmInstance="wasmInstance" section="deck" />
             </div>
           </div>
         </div>
@@ -1702,90 +1655,189 @@ body,
   flex-shrink: 0;
 }
 
-/* ==================== 拟物化文曲星 NC2000 完整一体机身 ==================== */
+/* ==================== 拟物化 NC2600C 风格完整翻盖机身 ==================== */
 .wqx-device {
   position: absolute;
   top: 0;
   left: 0;
-  width: 1028px;
+  /* 超窄左右边框：972px 画布 + 24px 极窄机身边框 = 996px，手机端几乎零宽度浪费 */
+  width: 996px;
   transform-origin: top left;
   display: flex;
   flex-direction: column;
-  filter: drop-shadow(0 24px 36px rgba(24, 28, 38, 0.24)) drop-shadow(0 6px 12px rgba(24, 28, 38, 0.12));
+  filter: drop-shadow(0 22px 34px rgba(24, 28, 38, 0.22)) drop-shadow(0 5px 10px rgba(24, 28, 38, 0.1));
   user-select: none;
 }
 
-/* 上翻盖：金属银灰外壳 */
+/* 上翻盖：香槟金属细外框 + 烟熏钛灰内屏框 + 底部银色硬件按键区 */
 .wqx-lid {
-  background: linear-gradient(180deg, #e3e5e9 0%, #d3d6dc 42%, #c4c8d0 100%);
-  border-radius: 22px 22px 10px 10px;
-  padding: 14px 20px 16px;
-  border: 1px solid #aeb3bc;
+  background: linear-gradient(180deg, #d7cec0 0%, #c8bfb0 55%, #b8afa0 100%);
+  border-radius: 16px 16px 6px 6px;
+  padding: 8px 8px 6px;
+  border: 1px solid #9e9688;
   border-bottom: none;
   box-shadow:
-    inset 0 2px 1px rgba(255, 255, 255, 0.88),
-    inset 0 -3px 6px rgba(32, 38, 48, 0.14),
-    inset 2px 0 3px rgba(255, 255, 255, 0.45),
-    inset -2px 0 3px rgba(32, 38, 48, 0.08);
+    inset 0 2px 1px rgba(255, 255, 255, 0.78),
+    inset 0 -2px 4px rgba(32, 30, 26, 0.16);
+  position: relative;
+  overflow: hidden;
 }
 
-.lid-fascia {
+.lid-latch {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 72px;
+  height: 7px;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(180deg, #8e8679 0%, #cbc3b6 60%, #7d766b 100%);
+  box-shadow: inset 0 -1px 1px rgba(0, 0, 0, 0.35);
+  z-index: 2;
+}
+
+/* 烟熏钛灰内屏框（左右仅 4px，最大限度保留 LCD 显示宽度） */
+.wqx-lens {
+  background: linear-gradient(180deg, #6d7179 0%, #5c6068 65%, #535760 100%);
+  border-radius: 8px 8px 0 0;
+  padding: 10px 4px 10px;
+  border: 1px solid #474b54;
+  border-bottom: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.lcd-cavity {
+  border-radius: 3px;
+  overflow: hidden;
+  background: #000;
+  box-shadow:
+    inset 0 3px 7px rgba(0, 0, 0, 0.58),
+    0 1px 0 rgba(255, 255, 255, 0.14);
+  line-height: 0;
+}
+
+canvas.emscripten {
+  display: block;
+  border: none;
+  background-color: #111;
+  width: 972px;
+  height: 435px;
+}
+
+/* 屏幕下方 1~9 丝印编号，保持精确对齐 LCD 底部图标 */
+.screen_num {
+  padding-left: 218px;
+  padding-top: 9px;
+  padding-bottom: 2px;
+  display: flex;
+  justify-content: flex-start;
+  gap: 72px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: #e8ecf2;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+}
+
+/* 翻盖转轴：左右香槟金圆筒铰链 + 中央珍珠白凹槽 */
+.wqx-hinge {
+  height: 28px;
+  display: flex;
+  align-items: center;
+  padding: 0 36px;
+  background: linear-gradient(180deg, #dcdad4 0%, #f1efe9 48%, #dedcd5 100%);
+  border-left: 1px solid #c5c1b8;
+  border-right: 1px solid #c5c1b8;
+  box-shadow:
+    inset 0 3px 4px rgba(28, 30, 36, 0.18),
+    inset 0 -2px 3px rgba(28, 30, 36, 0.1);
+}
+
+.hinge-knuckle {
+  width: 96px;
+  height: 20px;
+  border-radius: 10px;
+  background: linear-gradient(180deg,
+      #8c8273 0%,
+      #d2c8b8 28%,
+      #f0eae0 48%,
+      #b6ab99 78%,
+      #776e60 100%);
+  box-shadow:
+    inset 1px 0 2px rgba(255, 255, 255, 0.55),
+    inset -1px 0 2px rgba(0, 0, 0, 0.28),
+    0 2px 3px rgba(0, 0, 0, 0.25);
+}
+
+.hinge-bridge {
+  flex: 1;
+  height: 14px;
+  margin: 0 18px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #d0cdc6 0%, #eae8e2 55%, #f7f6f2 100%);
+  box-shadow: inset 0 2px 3px rgba(30, 34, 42, 0.18);
+}
+
+/* 下机身：珍珠白主体 + 顶部拉丝银扬声器面板 + 舒展键盘区 */
+.wqx-deck {
+  background: linear-gradient(180deg, #f5f4f0 0%, #ecebe6 65%, #e2e0da 100%);
+  border-radius: 6px 6px 20px 20px;
+  padding: 12px 10px 18px;
+  border: 1px solid #c5c1b8;
+  border-top: none;
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.85),
+    inset 0 -5px 8px rgba(32, 34, 40, 0.14);
+}
+
+/* 扬声器拉丝银饰板（无品牌 logo，营造屏幕与键盘之间的自然呼吸感） */
+.deck-speaker-panel {
+  margin: 0 8px 12px;
+  height: 76px;
+  padding: 0 28px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #e5e8ed 0%, #d4d8df 52%, #c5cad3 100%);
+  border: 1px solid #aeb4bf;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -2px 3px rgba(28, 34, 44, 0.12),
+    0 1px 0 rgba(255, 255, 255, 0.8);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 8px 10px;
 }
 
-.lid-brand {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  color: #2b3547;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.75);
-
-  .brand-en {
-    font-size: 13px;
-    font-weight: 800;
-    letter-spacing: 0.18em;
-    color: #1b468c;
-  }
-
-  .brand-sep {
-    color: #7c8494;
-    font-size: 12px;
-  }
-
-  .brand-cn {
-    font-size: 14px;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    color: #262c38;
-  }
+.speaker-matrix {
+  display: grid;
+  grid-template-columns: repeat(14, 5px);
+  grid-template-rows: repeat(6, 5px);
+  gap: 5px 10px;
 }
 
-.lid-model-group {
+.speaker-hole {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #3d434e;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.deck-status-strip {
   display: flex;
   align-items: center;
-  gap: 10px;
-}
-
-.model-tag {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: #464e5e;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+  gap: 8px;
 }
 
 .power-led {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #484d57;
+  background: #6c727e;
   box-shadow:
-    inset 0 1px 2px rgba(0, 0, 0, 0.65),
-    0 1px 0 rgba(255, 255, 255, 0.65);
+    inset 0 1px 2px rgba(0, 0, 0, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.7);
   transition: background-color 0.3s ease, box-shadow 0.3s ease;
 
   &.booting {
@@ -1801,138 +1853,6 @@ body,
       0 0 8px rgba(34, 197, 94, 0.75),
       inset 0 1px 1px rgba(255, 255, 255, 0.6);
   }
-}
-
-/* 烟熏亚克力镜面屏框 */
-.wqx-lens {
-  background: linear-gradient(180deg, #2b303a 0%, #1e222a 100%);
-  border-radius: 12px;
-  padding: 8px 8px 6px;
-  border: 1px solid #161920;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 2px 4px rgba(255, 255, 255, 0.55);
-}
-
-.lcd-cavity {
-  border-radius: 6px;
-  overflow: hidden;
-  background: #000;
-  box-shadow:
-    inset 0 3px 8px rgba(0, 0, 0, 0.65),
-    0 0 0 1px rgba(255, 255, 255, 0.06);
-  line-height: 0;
-}
-
-canvas.emscripten {
-  display: block;
-  border: none;
-  background-color: #111;
-  width: 972px;
-  height: 435px;
-}
-
-/* 屏幕下方 1~9 丝印编号，保持精确对齐 LCD 底部图标 */
-.screen_num {
-  padding-left: 218px;
-  padding-top: 5px;
-  padding-bottom: 1px;
-  display: flex;
-  justify-content: flex-start;
-  gap: 70px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 700;
-  color: #a9b2c3;
-  letter-spacing: 0.02em;
-  line-height: 1;
-}
-
-/* 翻盖圆柱转轴 */
-.wqx-hinge {
-  height: 22px;
-  display: flex;
-  align-items: center;
-  padding: 0 26px;
-  background: linear-gradient(
-    180deg,
-    #8c929d 0%,
-    #b6bcc6 24%,
-    #e5e8ed 45%,
-    #adb3be 72%,
-    #777d88 100%
-  );
-  border-left: 1px solid #9da3ae;
-  border-right: 1px solid #9da3ae;
-  box-shadow:
-    inset 0 2px 3px rgba(0, 0, 0, 0.25),
-    inset 0 -2px 3px rgba(0, 0, 0, 0.28);
-  position: relative;
-}
-
-.hinge-knuckle {
-  width: 78px;
-  height: 16px;
-  border-radius: 3px;
-  background: linear-gradient(
-    180deg,
-    #7b818c 0%,
-    #c9ced6 35%,
-    #eceff3 50%,
-    #9ea4b0 78%,
-    #666c77 100%
-  );
-  box-shadow:
-    inset 1px 0 1px rgba(255, 255, 255, 0.5),
-    inset -1px 0 1px rgba(0, 0, 0, 0.3),
-    0 1px 2px rgba(0, 0, 0, 0.3);
-}
-
-.hinge-bar {
-  flex: 1;
-  height: 4px;
-  margin: 0 14px;
-  border-radius: 2px;
-  background: rgba(28, 32, 40, 0.32);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
-}
-
-/* 下机身：键盘面板 */
-.wqx-deck {
-  background: linear-gradient(180deg, #cfd3da 0%, #c6cbd3 52%, #b7bdc6 100%);
-  border-radius: 10px 10px 24px 24px;
-  padding: 14px 20px 14px;
-  border: 1px solid #a2a8b2;
-  border-top: none;
-  box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.62),
-    inset 0 -5px 8px rgba(26, 30, 38, 0.22),
-    inset 2px 0 3px rgba(255, 255, 255, 0.35),
-    inset -2px 0 3px rgba(26, 30, 38, 0.1);
-}
-
-.deck-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 10px 0;
-}
-
-.deck-engraving {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  color: #5b6270;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
-}
-
-.deck-groove {
-  width: 64px;
-  height: 4px;
-  border-radius: 999px;
-  background: rgba(34, 40, 50, 0.22);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 
 /* ==================== 移动端细节适配 ==================== */
@@ -1953,7 +1873,7 @@ canvas.emscripten {
   }
 
   .stage-viewport {
-    padding: 8px;
+    padding: 4px;
   }
 }
 </style>
