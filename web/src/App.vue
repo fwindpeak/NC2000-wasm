@@ -19,7 +19,7 @@ interface RomConfig {
 // ROM 配置
 const romConfigs = reactive<Record<string, RomConfig>>({
   'nc2000': {
-    name: 'nc2000/2600 官方3.5',
+    name: 'nc2000 官方3.5',
     args: ['--nc2000', '--rom', 'roms/nc2000'],
     files: [
       { url: 'roms/nc2000.nand', vfsPath: '/roms/nc2000.nand' },
@@ -579,11 +579,7 @@ onUnmounted(() => {
         </select>
         <button @click="applyRomChange" class="primary-button full-width">应用</button>
         <div class="status-text">{{ romStatusText }}</div>
-        <RomUploader
-          ref="romUploaderRef"
-          :wasm-ready="Boolean(wasmInstance)"
-          @load-rom="handleCustomRomLoad"
-        />
+        <RomUploader ref="romUploaderRef" :wasm-ready="Boolean(wasmInstance)" @load-rom="handleCustomRomLoad" />
       </div>
 
       <!-- 缩放控制 -->
@@ -605,47 +601,37 @@ onUnmounted(() => {
       </div>
 
       <!-- 文曲星文件传输（可视化 put / putx / get） -->
-      <FileTransfer
-        :wasm-instance="wasmInstance"
-        :wasm-ready="Boolean(wasmInstance)"
-        :send-command="executeWqxCommand"
-        :on-output="onOutput"
-        @vfs-changed="fileManagerRef?.refreshCurrentDirectory()"
-      />
+      <FileTransfer :wasm-instance="wasmInstance" :wasm-ready="Boolean(wasmInstance)" :send-command="executeWqxCommand"
+        :on-output="onOutput" @vfs-changed="fileManagerRef?.refreshCurrentDirectory()" />
 
       <!-- 命令输入与输出日志 -->
       <div class="control-section">
         <h3>命令输入</h3>
         <div class="command-input-section">
-          <input
-            v-model="commandText"
-            type="text"
-            placeholder="输入命令，如 speed 2 / sync_time / warm_reset"
-            class="full-width command-input"
-            @keydown="handleCommandKeydown"
-            @keyup.enter="sendCommand"
-          >
-          <button @click="sendCommand" :disabled="!wasmInstance || !commandText.trim()" class="primary-button full-width">
+          <input v-model="commandText" type="text" placeholder="输入命令，如 speed 2 / sync_time / warm_reset"
+            class="full-width command-input" @keydown="handleCommandKeydown" @keyup.enter="sendCommand">
+          <button @click="sendCommand" :disabled="!wasmInstance || !commandText.trim()"
+            class="primary-button full-width">
             发送命令
           </button>
         </div>
 
         <div class="quick-cmd-bar">
-          <button type="button" class="quick-cmd-btn" :disabled="!wasmInstance" @click="executeWqxCommand('sync_time')">同步时间</button>
-          <button type="button" class="quick-cmd-btn" :disabled="!wasmInstance" @click="executeWqxCommand('warm_reset')">热复位</button>
-          <button type="button" class="quick-cmd-btn" :disabled="!wasmInstance" @click="executeWqxCommand('save_flash')">保存闪存</button>
-          <button type="button" class="quick-cmd-btn" :disabled="!wasmInstance" @click="executeWqxCommand('speed 1')">1x 速度</button>
+          <button type="button" class="quick-cmd-btn" :disabled="!wasmInstance"
+            @click="executeWqxCommand('sync_time')">同步时间</button>
+          <button type="button" class="quick-cmd-btn" :disabled="!wasmInstance"
+            @click="executeWqxCommand('warm_reset')">热复位</button>
+          <button type="button" class="quick-cmd-btn" :disabled="!wasmInstance"
+            @click="executeWqxCommand('save_flash')">保存闪存</button>
+          <button type="button" class="quick-cmd-btn" :disabled="!wasmInstance" @click="executeWqxCommand('speed 1')">1x
+            速度</button>
         </div>
 
         <!-- 命令历史 -->
         <div v-if="commandHistory.length > 0" class="command-history">
           <h4>历史记录（点击回填，支持 ↑/↓）</h4>
-          <div
-            v-for="(cmd, index) in commandHistory.slice(-5).reverse()"
-            :key="index"
-            class="history-item clickable"
-            @click="fillCommand(cmd)"
-          >
+          <div v-for="(cmd, index) in commandHistory.slice(-5).reverse()" :key="index" class="history-item clickable"
+            @click="fillCommand(cmd)">
             {{ cmd }}
           </div>
         </div>
@@ -660,15 +646,8 @@ onUnmounted(() => {
               清空
             </button>
           </div>
-          <textarea
-            v-show="showOutputLog"
-            ref="outputRef"
-            :value="outputText"
-            readonly
-            rows="6"
-            class="output-log-textarea"
-            placeholder="模拟器命令输出日志..."
-          ></textarea>
+          <textarea v-show="showOutputLog" ref="outputRef" :value="outputText" readonly rows="6"
+            class="output-log-textarea" placeholder="模拟器命令输出日志..."></textarea>
         </div>
       </div>
 
