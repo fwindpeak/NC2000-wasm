@@ -6,54 +6,98 @@ import FileTransfer from '@/components/FileTransfer.vue';
 import FileManager from '@/components/FileManager.vue';
 import RomUploader, { type CustomRomPayload } from '@/components/RomUploader.vue';
 import { encodeCommandForWqx } from '@/utils/gbk';
+import {
+  downloadAssetsWithProgress,
+  formatBytes,
+  formatSpeed,
+  type AssetFileSpec,
+  type LoadPhase,
+} from '@/utils/romLoader';
 
 interface RomConfig {
   name: string;
+  tag: string;
+  sizeLabel: string;
   args: string[];
-  files: Array<{
-    url: string;
-    vfsPath: string;
-  }>;
+  files: AssetFileSpec[];
 }
 
 const DESKTOP_BREAKPOINT = 1024;
 
-// ROM 配置
+// 内置典型 ROM 配置（覆盖 PC1000 / NC1020 / NC2000 / NC2600C / NC3000 全代际，按需下载）
 const romConfigs = reactive<Record<string, RomConfig>>({
-  'nc2000': {
+  nc2000: {
     name: 'NC2000 官方 3.5',
+    tag: 'NC2000',
+    sizeLabel: '33.5 MB',
     args: ['--nc2000', '--rom', 'roms/nc2000'],
     files: [
-      { url: 'roms/nc2000.nand', vfsPath: '/roms/nc2000.nand' },
-      { url: 'roms/nc2000.nand0', vfsPath: '/roms/nc2000.nand0' },
-      { url: 'roms/nc2000.nor', vfsPath: '/roms/nc2000.nor' }
-    ]
+      { url: 'roms/nc2000.nor', vfsPath: '/roms/nc2000.nor', size: 524288 },
+      { url: 'roms/nc2000.nand0', vfsPath: '/roms/nc2000.nand0', size: 33792 },
+      { url: 'roms/nc2000.nand', vfsPath: '/roms/nc2000.nand', size: 34603008 },
+    ],
   },
-  'nc2600c_fc42': {
-    name: 'NC2600C 非常 4.2 (24MB 扩容)',
+  nc2600: {
+    name: 'NC2600C 官方原版',
+    tag: 'NC2600C',
+    sizeLabel: '21.8 MB',
+    args: ['--nc2000', '--rom', 'roms/nc2600'],
+    files: [
+      { url: 'roms/nc2600.nor', vfsPath: '/roms/nc2600.nor', size: 524288 },
+      { url: 'roms/nc2600.nand0', vfsPath: '/roms/nc2600.nand0', size: 33792 },
+      { url: 'roms/nc2600.nand.gz', vfsPath: '/roms/nc2600.nand', size: 22296023 },
+    ],
+  },
+  nc2600c_fc42: {
+    name: 'NC2600C 非常 4.2（24MB 扩容）',
+    tag: 'FC42',
+    sizeLabel: '33.5 MB',
     args: ['--nc2000', '--rom', 'roms/fc42'],
     files: [
-      { url: 'roms/fc42.nand', vfsPath: '/roms/fc42.nand' },
-      { url: 'roms/fc42.nand0', vfsPath: '/roms/fc42.nand0' },
-      { url: 'roms/fc42.nor', vfsPath: '/roms/fc42.nor' }
-    ]
-  }
+      { url: 'roms/fc42.nor', vfsPath: '/roms/fc42.nor', size: 524288 },
+      { url: 'roms/fc42.nand0', vfsPath: '/roms/fc42.nand0', size: 33792 },
+      { url: 'roms/fc42.nand', vfsPath: '/roms/fc42.nand', size: 34603008 },
+    ],
+  },
+  nc1020: {
+    name: 'NC1020 官方经典版',
+    tag: 'NC1020',
+    sizeLabel: '9.9 MB',
+    args: ['--nc1020', '--rom', 'roms/nc1020'],
+    files: [
+      { url: 'roms/nc1020.nor', vfsPath: '/roms/nc1020.nor', size: 524288 },
+      { url: 'roms/nc1020.rom.gz', vfsPath: '/roms/nc1020.rom', size: 9900388 },
+    ],
+  },
+  pc1000: {
+    name: 'PC1000 经典版',
+    tag: 'PC1000',
+    sizeLabel: '9.7 MB',
+    args: ['--pc1000', '--rom', 'roms/pc1000'],
+    files: [
+      { url: 'roms/pc1000.nor', vfsPath: '/roms/pc1000.nor', size: 524288 },
+      { url: 'roms/pc1000.rom.gz', vfsPath: '/roms/pc1000.rom', size: 9651891 },
+    ],
+  },
+  nc3000: {
+    name: 'NC3000 灰度屏旗舰',
+    tag: 'NC3000',
+    sizeLabel: '42.4 MB',
+    args: ['--nc3000', '--rom', 'roms/nc3000'],
+    files: [
+      { url: 'roms/nc3000.nor', vfsPath: '/roms/nc3000.nor', size: 1048576 },
+      { url: 'roms/nc3000.nand0', vfsPath: '/roms/nc3000.nand0', size: 33792 },
+      { url: 'roms/nc3000.nand.gz', vfsPath: '/roms/nc3000.nand', size: 43352985 },
+    ],
+  },
 });
 
-// 需要加载的文件
-const filesToLoad = [
-  // Resource files
-  { url: 'resource/lcdstripe_slice_w938.json', vfsPath: '/resource/lcdstripe_slice_w938.json' },
-  { url: 'resource/lcdstripe_slice_w1313.json', vfsPath: '/resource/lcdstripe_slice_w1313.json' },
-  { url: 'resource/lcdstripe_w938.bmp', vfsPath: '/resource/lcdstripe_w938.bmp' },
-  { url: 'resource/lcdstripe_w1313.bmp', vfsPath: '/resource/lcdstripe_w1313.bmp' },
-  // ROM files
-  { url: 'roms/nc2000.nand', vfsPath: '/roms/nc2000.nand' },
-  { url: 'roms/nc2000.nand0', vfsPath: '/roms/nc2000.nand0' },
-  { url: 'roms/nc2000.nor', vfsPath: '/roms/nc2000.nor' },
-  { url: 'roms/fc42.nand0', vfsPath: '/roms/fc42.nand0' },
-  { url: 'roms/fc42.nor', vfsPath: '/roms/fc42.nor' },
-  { url: 'roms/fc42.nand', vfsPath: '/roms/fc42.nand' },
+// 模拟器 LCD 侧边栏资源文件（启动时必载，仅 ~4.8 MB）
+const resourceFiles: AssetFileSpec[] = [
+  { url: 'resource/lcdstripe_slice_w938.json', vfsPath: '/resource/lcdstripe_slice_w938.json', size: 5210 },
+  { url: 'resource/lcdstripe_slice_w1313.json', vfsPath: '/resource/lcdstripe_slice_w1313.json', size: 5233 },
+  { url: 'resource/lcdstripe_w938.bmp', vfsPath: '/resource/lcdstripe_w938.bmp', size: 1691418 },
+  { url: 'resource/lcdstripe_w1313.bmp', vfsPath: '/resource/lcdstripe_w1313.bmp', size: 3286498 },
 ];
 
 // 响应式布局与侧边栏状态
@@ -75,6 +119,27 @@ function toggleGroup(key: GroupKey) {
 }
 
 const currentRom = ref('nc2000');
+const activeRomKey = ref('nc2000');
+const loadedRomKeys = reactive(new Set<string>());
+const resourcesReady = ref(false);
+const hasBootedMain = ref(false);
+let activeDownloadController: AbortController | null = null;
+
+// 加载与下载进度状态（覆盖初始启动与切换 ROM 两种场景）
+const loadState = reactive({
+  active: true,
+  phase: 'wasm' as LoadPhase,
+  title: '正在初始化模拟器核心...',
+  detail: '加载 WebAssembly 运行环境',
+  percent: 0,
+  loadedBytes: 0,
+  totalBytes: 0,
+  speedBytesPerSec: 0,
+  currentFile: '',
+  error: '',
+  canCancel: false,
+});
+
 const currentZoom = ref(1.0);
 const isFitMode = ref(true);
 const autoFitEnabled = ref(true);
@@ -82,9 +147,6 @@ const deviceBaseWidth = ref(996);
 const deviceBaseHeight = ref(990);
 
 const statusText = ref('正在初始化...');
-const progressValue = ref(0);
-const progressMax = ref(0);
-const showProgress = ref(false);
 const showSpinner = ref(true);
 const outputText = ref('');
 const romStatusText = ref('');
@@ -106,8 +168,16 @@ const fileManagerRef = ref<InstanceType<typeof FileManager> | null>(null);
 // WASM 实例
 const wasmInstance = shallowRef<any>(null);
 
-const currentRomName = computed(() => romConfigs[currentRom.value]?.name || '未知 ROM');
-const isRunning = computed(() => Boolean(wasmInstance.value) && !showSpinner.value);
+const currentRomName = computed(() => romConfigs[activeRomKey.value]?.name || romConfigs[currentRom.value]?.name || '未知 ROM');
+const currentRomTag = computed(() => romConfigs[activeRomKey.value]?.tag || activeRomKey.value.toUpperCase().slice(0, 8));
+const isRunning = computed(() => hasBootedMain.value && !loadState.active && !showSpinner.value);
+
+const formattedProgressBytes = computed(() => {
+  if (loadState.totalBytes <= 0) return '';
+  return `${formatBytes(loadState.loadedBytes)} / ${formatBytes(loadState.totalBytes)}`;
+});
+
+const formattedDownloadSpeed = computed(() => formatSpeed(loadState.speedBytesPerSec));
 
 const zoomSizerStyle = computed(() => ({
   width: `${Math.round(deviceBaseWidth.value * currentZoom.value)}px`,
@@ -190,21 +260,215 @@ function handleWindowResize() {
   }
 }
 
-// 应用ROM更改
+function writeFilesToVfs(FS: any, files: Array<{ path: string; data: Uint8Array }>) {
+  for (const file of files) {
+    const lastSlashIndex = file.path.lastIndexOf('/');
+    const dirPath = lastSlashIndex > 0 ? file.path.substring(0, lastSlashIndex) : '.';
+    FS.mkdirTree(dirPath);
+    FS.writeFile(file.path, file.data);
+    console.log(`VFS: Wrote ${file.path}`);
+  }
+}
+
+function resetLoadState() {
+  loadState.active = false;
+  loadState.phase = 'ready';
+  loadState.title = '';
+  loadState.detail = '';
+  loadState.percent = 100;
+  loadState.speedBytesPerSec = 0;
+  loadState.currentFile = '';
+  loadState.error = '';
+  loadState.canCancel = false;
+}
+
+function openLocalRomUploader() {
+  isSidebarOpen.value = true;
+  openGroups.rom = true;
+}
+
+function cancelActiveDownload() {
+  if (activeDownloadController) {
+    activeDownloadController.abort();
+    activeDownloadController = null;
+  }
+  if (hasBootedMain.value) {
+    currentRom.value = activeRomKey.value;
+    resetLoadState();
+    romStatusText.value = '已取消下载，可改用本地上传 ROM';
+  } else {
+    loadState.phase = 'error';
+    loadState.title = '已取消在线下载';
+    loadState.detail = '请点击下方重试，或直接从左侧上传本地 ROM 文件';
+    loadState.error = '已取消在线下载';
+    loadState.canCancel = false;
+  }
+  showSpinner.value = false;
+  statusText.value = '';
+}
+
+async function ensureResourcesLoaded(signal?: AbortSignal) {
+  if (resourcesReady.value || !wasmInstance.value) return;
+
+  loadState.active = true;
+  loadState.phase = 'downloading';
+  loadState.title = '正在加载 LCD 界面资源...';
+  loadState.detail = '仅首次启动加载';
+  loadState.error = '';
+
+  const loaded = await downloadAssetsWithProgress(resourceFiles, {
+    signal,
+    onProgress: (snap) => {
+      loadState.phase = snap.phase;
+      loadState.percent = snap.percent;
+      loadState.loadedBytes = snap.loadedBytes;
+      loadState.totalBytes = snap.totalBytes;
+      loadState.speedBytesPerSec = snap.speedBytesPerSec;
+      loadState.currentFile = snap.currentFile;
+      statusText.value = `加载资源 ${snap.percent}%`;
+    },
+  });
+
+  writeFilesToVfs(wasmInstance.value.FS, loaded);
+  resourcesReady.value = true;
+}
+
+async function ensureRomLoaded(romKey: string, canCancel: boolean): Promise<boolean> {
+  const romConfig = romConfigs[romKey];
+  if (!romConfig) {
+    throw new Error('未找到对应的 ROM 配置');
+  }
+  if (loadedRomKeys.has(romKey) || romConfig.files.every((f) => !f.url)) {
+    loadedRomKeys.add(romKey);
+    return true;
+  }
+
+  // 取消前一次尚未完成的下载
+  if (activeDownloadController) {
+    activeDownloadController.abort();
+  }
+  const controller = new AbortController();
+  activeDownloadController = controller;
+
+  loadState.active = true;
+  loadState.phase = 'downloading';
+  loadState.title = `正在下载 ${romConfig.name}`;
+  loadState.detail = `文件大小约 ${romConfig.sizeLabel}，下载完成后自动缓存至内存`;
+  loadState.percent = 0;
+  loadState.loadedBytes = 0;
+  loadState.totalBytes = romConfig.files.reduce((sum, f) => sum + (f.size || 0), 0);
+  loadState.speedBytesPerSec = 0;
+  loadState.currentFile = '';
+  loadState.error = '';
+  loadState.canCancel = canCancel;
+  showSpinner.value = true;
+
+  try {
+    const loadedFiles = await downloadAssetsWithProgress(romConfig.files, {
+      signal: controller.signal,
+      onProgress: (snap) => {
+        loadState.phase = snap.phase;
+        loadState.percent = snap.percent;
+        loadState.loadedBytes = snap.loadedBytes;
+        loadState.totalBytes = snap.totalBytes;
+        loadState.speedBytesPerSec = snap.speedBytesPerSec;
+        loadState.currentFile = snap.currentFile;
+        if (snap.phase === 'decompressing') {
+          loadState.title = `正在解压 ${romConfig.name}...`;
+          statusText.value = '正在解压 ROM...';
+        } else if (snap.phase === 'writing') {
+          loadState.title = `正在写入虚拟文件系统...`;
+          statusText.value = '正在写入 VFS...';
+        } else {
+          statusText.value = `下载 ROM ${snap.percent}%`;
+        }
+      },
+    });
+
+    writeFilesToVfs(wasmInstance.value.FS, loadedFiles);
+    loadedRomKeys.add(romKey);
+    return true;
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') {
+      return false;
+    }
+    throw err;
+  } finally {
+    if (activeDownloadController === controller) {
+      activeDownloadController = null;
+    }
+  }
+}
+
+function bootMainWithRom(romKey: string) {
+  if (!wasmInstance.value || hasBootedMain.value) return;
+  const instance = wasmInstance.value;
+  try {
+    pushMessageFunction = instance.cwrap('send_wqx_cmd', null, ['array']);
+  } catch (error) {
+    console.error('无法获取 send_wqx_cmd 函数:', error);
+  }
+  const romConfig = romConfigs[romKey] || { args: [] };
+  activeRomKey.value = romKey;
+  hasBootedMain.value = true;
+  resetLoadState();
+  showSpinner.value = false;
+  statusText.value = '';
+  instance.callMain(romConfig.args);
+  console.log('wqxsim 已启动:', romKey);
+  nextTick(() => {
+    if (isFitMode.value || autoFitEnabled.value) {
+      fitToScreen();
+    }
+  });
+}
+
+// 应用ROM更改（支持按需下载 + 进度展示 + 热切换）
 async function applyRomChange() {
   if (!wasmInstance.value) {
     romStatusText.value = 'WASM 模块尚未加载完成，请稍后再试';
     return;
   }
 
+  const targetKey = currentRom.value;
+  const romConfig = romConfigs[targetKey];
+  if (!romConfig) return;
+
   try {
-    romStatusText.value = '正在切换 ROM...';
-    await restartWithNewRom();
-    const romConfig = romConfigs[currentRom.value];
-    romStatusText.value = romConfig ? `已切换到: ${romConfig.name || ''}` : '已切换到未知 ROM';
+    romStatusText.value = loadedRomKeys.has(targetKey)
+      ? `正在切换到: ${romConfig.name}...`
+      : `正在下载并切换到: ${romConfig.name}（约 ${romConfig.sizeLabel}）...`;
+
+    if (!resourcesReady.value) {
+      await ensureResourcesLoaded();
+    }
+
+    const ok = await ensureRomLoaded(targetKey, true);
+    if (!ok) return;
+
+    if (!hasBootedMain.value) {
+      bootMainWithRom(targetKey);
+    } else {
+      await restartWithNewRom();
+      activeRomKey.value = targetKey;
+      resetLoadState();
+      showSpinner.value = false;
+      statusText.value = '';
+    }
+
+    romStatusText.value = `已切换到: ${romConfig.name}`;
   } catch (error) {
     console.error('切换ROM时出错:', error);
-    romStatusText.value = `切换 ROM 失败: ${(error as Error).message}`;
+    const msg = (error as Error).message;
+    romStatusText.value = `切换 ROM 失败: ${msg}`;
+    loadState.active = true;
+    loadState.phase = 'error';
+    loadState.title = 'ROM 下载失败';
+    loadState.detail = '网络异常或超时，可点击重试，或从网盘下载后本地上传';
+    loadState.error = msg;
+    loadState.canCancel = hasBootedMain.value;
+    showSpinner.value = false;
+    statusText.value = '';
   }
 }
 
@@ -244,7 +508,7 @@ async function restartWithNewRom() {
   console.log('wqxsim 已发送新ROM切换指令。');
 }
 
-// 加载自定义上传的 ROM（支持 NC2000/NC3000/NC1020/NC1020TW/PC1000）
+// 加载自定义上传的 ROM（支持 NC2000/NC3000/NC1020/NC1020TW/PC1000，且可中断慢速在线下载直接离线启动）
 async function handleCustomRomLoad(payload: CustomRomPayload) {
   if (!wasmInstance.value) {
     romStatusText.value = 'WASM 模块尚未加载完成，请稍后再试';
@@ -252,17 +516,24 @@ async function handleCustomRomLoad(payload: CustomRomPayload) {
   }
 
   try {
+    // 若当前正在慢速下载在线 ROM，先中断它，立刻切换为本地上传的 ROM
+    if (activeDownloadController) {
+      activeDownloadController.abort();
+      activeDownloadController = null;
+    }
+
     const modelLabel = payload.model.toUpperCase();
     romStatusText.value = `正在写入自定义 ${modelLabel} ROM: ${payload.name}...`;
     const FS = wasmInstance.value.FS;
     const romKey = `custom_${payload.model}_${Date.now()}`;
     const vfsBase = `/roms/${romKey}`;
-    const files: Array<{ url: string; vfsPath: string }> = [];
+    const files: AssetFileSpec[] = [];
+    let totalSize = payload.nor.size;
 
     FS.mkdirTree('/roms');
     const norBuf = await payload.nor.arrayBuffer();
     FS.writeFile(`${vfsBase}.nor`, new Uint8Array(norBuf));
-    files.push({ url: '', vfsPath: `${vfsBase}.nor` });
+    files.push({ url: '', vfsPath: `${vfsBase}.nor`, size: payload.nor.size });
 
     if (payload.model === 'nc2000' || payload.model === 'nc3000') {
       if (!payload.nand || !payload.nand0) {
@@ -274,9 +545,10 @@ async function handleCustomRomLoad(payload: CustomRomPayload) {
       ]);
       FS.writeFile(`${vfsBase}.nand`, new Uint8Array(nandBuf));
       FS.writeFile(`${vfsBase}.nand0`, new Uint8Array(nand0Buf));
+      totalSize += payload.nand.size + payload.nand0.size;
       files.push(
-        { url: '', vfsPath: `${vfsBase}.nand` },
-        { url: '', vfsPath: `${vfsBase}.nand0` },
+        { url: '', vfsPath: `${vfsBase}.nand`, size: payload.nand.size },
+        { url: '', vfsPath: `${vfsBase}.nand0`, size: payload.nand0.size },
       );
     } else {
       if (!payload.rom) {
@@ -284,15 +556,19 @@ async function handleCustomRomLoad(payload: CustomRomPayload) {
       }
       const romBuf = await payload.rom.arrayBuffer();
       FS.writeFile(`${vfsBase}.rom`, new Uint8Array(romBuf));
-      files.push({ url: '', vfsPath: `${vfsBase}.rom` });
+      totalSize += payload.rom.size;
+      files.push({ url: '', vfsPath: `${vfsBase}.rom`, size: payload.rom.size });
     }
 
     romConfigs[romKey] = {
       name: `[${modelLabel}] ${payload.name}`,
+      tag: modelLabel,
+      sizeLabel: formatBytes(totalSize),
       args: [`--${payload.model}`, '--rom', `roms/${romKey}`],
       files,
     };
 
+    loadedRomKeys.add(romKey);
     currentRom.value = romKey;
     await applyRomChange();
   } catch (error) {
@@ -438,9 +714,17 @@ function clearOutputLog() {
   outputText.value = '';
 }
 
-// 异步加载和运行WASM
+// 异步加载和运行WASM（按需仅下载当前选中的默认 ROM，大幅提速首屏并实时展示下载进度）
 async function loadAndRun() {
   try {
+    loadState.active = true;
+    loadState.phase = 'wasm';
+    loadState.title = '正在初始化 WASM 模拟器核心...';
+    loadState.detail = '首次访问需下载约 1.5 MB 运行时';
+    loadState.percent = 0;
+    loadState.error = '';
+    loadState.canCancel = false;
+
     const Module = {
       print: (...args: any[]) => {
         console.log(...args);
@@ -459,7 +743,7 @@ async function loadAndRun() {
         console.log('setStatus', text);
         if (text.includes('loading...') || text.includes('Downloading') || text.includes('Preparing') || text.includes('Writing')) {
           showSpinner.value = true;
-        } else {
+        } else if (!loadState.active) {
           showSpinner.value = false;
         }
         statusText.value = text;
@@ -468,11 +752,11 @@ async function loadAndRun() {
       monitorRunDependencies: function (left: number) {
         console.log('monitorRunDependencies', left);
         this.totalDependencies = Math.max(this.totalDependencies, left);
-        this.setStatus(left ? `准备中 (${this.totalDependencies - left}/${this.totalDependencies})` : '就绪');
+        this.setStatus(left ? `准备中 (${this.totalDependencies - left}/${this.totalDependencies})` : '');
       },
       onRuntimeInitialized: function () {
         console.log('onRuntimeInitialized');
-      }
+      },
     };
 
     Module.setStatus('正在下载核心模块...');
@@ -489,53 +773,26 @@ async function loadAndRun() {
     const instance = await WqxsimModule(Module);
     wasmInstance.value = instance;
 
-    console.log('Wasm 模块已加载，准备文件系统...', instance);
+    console.log('Wasm 模块已加载，开始按需下载资源与默认 ROM...', instance);
 
-    const FS = instance.FS;
+    await ensureResourcesLoaded();
 
-    Module.setStatus(`正在下载 ${filesToLoad.length} 个资源文件...`);
-    const fetchPromises = filesToLoad.map(async (file) => {
-      const response = await fetch(file.url);
-      if (!response.ok) {
-        throw new Error(`Failed to fetch ${file.url}: ${response.statusText}`);
-      }
-      const data = await response.arrayBuffer();
-      return { data: new Uint8Array(data), path: file.vfsPath };
-    });
+    const initialRomKey = currentRom.value;
+    const ok = await ensureRomLoaded(initialRomKey, true);
+    if (!ok) return;
 
-    const loadedFiles = await Promise.all(fetchPromises);
-
-    Module.setStatus('正在写入虚拟文件系统...');
-    for (const file of loadedFiles) {
-      const lastSlashIndex = file.path.lastIndexOf('/');
-      const dirPath = lastSlashIndex > 0 ? file.path.substring(0, lastSlashIndex) : '.';
-      FS.mkdirTree(dirPath);
-      FS.writeFile(file.path, file.data);
-      console.log(`VFS: Wrote ${file.path}`);
+    if (!hasBootedMain.value) {
+      bootMainWithRom(initialRomKey);
     }
-
-    console.log('文件系统已准备就绪。即将启动 main()...');
-    Module.setStatus('');
-    showSpinner.value = false;
-
-    try {
-      pushMessageFunction = instance.cwrap('send_wqx_cmd', null, ['array']);
-      console.log('已获取 send_wqx_cmd 函数');
-    } catch (error) {
-      console.error('无法获取 send_wqx_cmd 函数:', error);
-    }
-
-    const romConfig = romConfigs[currentRom.value] || { args: [] };
-    instance.callMain(romConfig.args);
-    console.log('wqxsim 已启动。');
-
-    nextTick(() => {
-      if (isFitMode.value || autoFitEnabled.value) {
-        fitToScreen();
-      }
-    });
   } catch (err) {
-    statusText.value = '启动失败，请查看控制台';
+    const msg = (err as Error).message || '未知错误';
+    statusText.value = '启动失败';
+    loadState.active = true;
+    loadState.phase = 'error';
+    loadState.title = 'ROM 加载失败';
+    loadState.detail = '在线资源下载超时或失败，请点击重试或从网盘下载后本地上传';
+    loadState.error = msg;
+    loadState.canCancel = false;
     console.error(err);
     showSpinner.value = false;
   }
@@ -652,7 +909,7 @@ onUnmounted(() => {
                 <span class="group-title">ROM 与机型</span>
               </span>
               <span class="group-meta">
-                <span class="group-pill">{{ currentRom.toUpperCase().slice(0, 8) }}</span>
+                <span class="group-pill">{{ currentRomTag }}</span>
                 <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="6 9 12 15 18 9" />
@@ -661,19 +918,44 @@ onUnmounted(() => {
             </button>
             <div v-show="openGroups.rom" class="group-body">
               <div class="field-block">
-                <label class="field-label" for="rom-select">内置 ROM</label>
+                <label class="field-label" for="rom-select">内置典型 ROM（按需下载）</label>
                 <div class="inline-row">
                   <select id="rom-select" v-model="currentRom" class="ui-select">
                     <option v-for="(config, key) in romConfigs" :key="key" :value="key">
-                      {{ config.name }}
+                      {{ config.name }} · {{ loadedRomKeys.has(key) ? '已缓存' : config.sizeLabel }}
                     </option>
                   </select>
-                  <button type="button" class="ui-btn primary shrink-0" :disabled="!wasmInstance"
+                  <button type="button" class="ui-btn primary shrink-0" :disabled="!wasmInstance || (loadState.active && loadState.phase !== 'error')"
                     @click="applyRomChange">
                     切换
                   </button>
                 </div>
+
+                <!-- 侧边栏内联下载进度 -->
+                <div v-if="loadState.active && loadState.phase !== 'error'" class="inline-progress-card">
+                  <div class="inline-progress-head">
+                    <span class="inline-progress-title">{{ loadState.title }}</span>
+                    <span class="inline-progress-pct">{{ loadState.percent }}%</span>
+                  </div>
+                  <div class="inline-progress-track">
+                    <div
+                      class="inline-progress-fill"
+                      :class="{ indeterminate: loadState.phase === 'wasm' || loadState.phase === 'decompressing' || loadState.phase === 'writing' }"
+                      :style="{ width: `${loadState.phase === 'wasm' ? 30 : loadState.percent}%` }"
+                    ></div>
+                  </div>
+                  <div class="inline-progress-meta">
+                    <span>{{ formattedProgressBytes || loadState.detail }}</span>
+                    <span v-if="formattedDownloadSpeed">{{ formattedDownloadSpeed }}</span>
+                  </div>
+                </div>
+
                 <div v-if="romStatusText" class="status-note">{{ romStatusText }}</div>
+
+                <div class="netdisk-tip">
+                  <strong>下载较慢或需要更多机型？</strong>
+                  <span>在线 ROM 体积约 10~42 MB，建议从网盘预先下载完整 ROM 包到本地，直接拖入下方区域即可离线秒开。</span>
+                </div>
               </div>
               <RomUploader ref="romUploaderRef" :wasm-ready="Boolean(wasmInstance)" @load-rom="handleCustomRomLoad" />
             </div>
@@ -886,10 +1168,6 @@ onUnmounted(() => {
         </div>
       </header>
 
-      <div v-show="showProgress" class="progress-wrap">
-        <progress :value="progressValue" :max="progressMax"></progress>
-      </div>
-
       <!-- 模拟器舞台视口 -->
       <div ref="stageViewportRef" class="stage-viewport">
         <div class="zoom-sizer" :style="zoomSizerStyle">
@@ -903,6 +1181,68 @@ onUnmounted(() => {
                 <div class="lcd-cavity">
                   <canvas ref="canvasRef" class="emscripten" oncontextmenu="event.preventDefault()" tabindex="-1"
                     width="972" height="435"></canvas>
+
+                  <!-- 屏幕内加载进度 HUD（首次启动 / 切换未缓存 ROM 时显示） -->
+                  <div v-if="loadState.active" class="lcd-loading-overlay">
+                    <div class="lcd-loading-card">
+                      <div class="lcd-load-header">
+                        <div class="lcd-load-title-wrap">
+                          <span v-if="loadState.phase !== 'error'" class="lcd-spinner"></span>
+                          <span v-else class="lcd-error-badge">!</span>
+                          <div>
+                            <div class="lcd-load-title">{{ loadState.title }}</div>
+                            <div class="lcd-load-sub">{{ loadState.detail }}</div>
+                          </div>
+                        </div>
+                        <span v-if="loadState.phase !== 'error'" class="lcd-load-pct">
+                          {{ loadState.phase === 'wasm' ? '...' : `${loadState.percent}%` }}
+                        </span>
+                      </div>
+
+                      <div v-if="loadState.phase !== 'error'" class="lcd-progress-track">
+                        <div
+                          class="lcd-progress-fill"
+                          :class="{ indeterminate: loadState.phase === 'wasm' || loadState.phase === 'decompressing' || loadState.phase === 'writing' }"
+                          :style="{ width: `${loadState.phase === 'wasm' ? 32 : loadState.percent}%` }"
+                        ></div>
+                      </div>
+
+                      <div v-if="loadState.phase !== 'error'" class="lcd-telemetry">
+                        <span>{{ formattedProgressBytes || '准备连接...' }}</span>
+                        <span class="lcd-telemetry-right">
+                          <span v-if="formattedDownloadSpeed" class="lcd-speed">{{ formattedDownloadSpeed }}</span>
+                          <span v-if="loadState.currentFile" class="lcd-file">{{ loadState.currentFile }}</span>
+                        </span>
+                      </div>
+                      <div v-else class="lcd-error-msg">{{ loadState.error }}</div>
+
+                      <div class="lcd-netdisk-banner">
+                        <span>在线 ROM 体积较大（约 10~42 MB），若当前网络下载较慢，建议前往网盘下载完整 ROM 包到本地，直接拖入页面即可离线加载。</span>
+                      </div>
+
+                      <div class="lcd-load-actions">
+                        <button type="button" class="lcd-action-btn primary" @click="openLocalRomUploader">
+                          改用本地上传 ROM
+                        </button>
+                        <button
+                          v-if="loadState.phase === 'error'"
+                          type="button"
+                          class="lcd-action-btn"
+                          @click="applyRomChange"
+                        >
+                          重试在线下载
+                        </button>
+                        <button
+                          v-if="loadState.canCancel && loadState.phase !== 'error'"
+                          type="button"
+                          class="lcd-action-btn"
+                          @click="cancelActiveDownload"
+                        >
+                          取消下载
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
                 <div class="screen_num" aria-hidden="true">
                   <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9]" :key="n">{{ n }}</span>
@@ -1302,6 +1642,97 @@ body,
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   line-height: 1.4;
+}
+
+.inline-progress-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid #c3d5f0;
+}
+
+.inline-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.inline-progress-title {
+  font-weight: 600;
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inline-progress-pct {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.inline-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(27, 70, 140, 0.16);
+  overflow: hidden;
+}
+
+.inline-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1b468c, #2f6bd0);
+  transition: width 0.12s linear;
+
+  &.indeterminate {
+    animation: indeterminate-slide 1.3s ease-in-out infinite;
+  }
+}
+
+.inline-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-secondary);
+}
+
+.netdisk-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: #fbf8f0;
+  border: 1px solid #e6dcc3;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #6b5832;
+
+  strong {
+    font-size: 12px;
+    color: #4f3f1f;
+  }
+}
+
+@keyframes indeterminate-slide {
+  0% {
+    transform: translateX(-60%);
+  }
+  50% {
+    transform: translateX(120%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
 }
 
 .zoom-panel {
@@ -1707,6 +2138,7 @@ body,
 }
 
 .lcd-cavity {
+  position: relative;
   border-radius: 3px;
   overflow: hidden;
   background: #000;
@@ -1714,6 +2146,197 @@ body,
     inset 0 3px 7px rgba(0, 0, 0, 0.58),
     0 1px 0 rgba(255, 255, 255, 0.14);
   line-height: 0;
+}
+
+/* 屏幕内加载进度 HUD */
+.lcd-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  background: rgba(18, 24, 32, 0.84);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  line-height: 1.4;
+}
+
+.lcd-loading-card {
+  width: 100%;
+  max-width: 680px;
+  background: linear-gradient(180deg, rgba(32, 39, 50, 0.96) 0%, rgba(23, 29, 38, 0.98) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  padding: 24px 28px;
+  color: #f1f5f9;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.48);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lcd-load-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.lcd-load-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.lcd-spinner {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 3px solid rgba(148, 163, 184, 0.25);
+  border-top-color: #60a5fa;
+  animation: spin 0.85s linear infinite;
+  flex-shrink: 0;
+}
+
+.lcd-error-badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  color: #fca5a5;
+  font-weight: 800;
+  font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.lcd-load-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: #f8fafc;
+  line-height: 1.25;
+}
+
+.lcd-load-sub {
+  font-size: 13px;
+  color: #94a3b8;
+  margin-top: 3px;
+}
+
+.lcd-load-pct {
+  font-family: var(--font-mono);
+  font-size: 26px;
+  font-weight: 700;
+  color: #93c5fd;
+  flex-shrink: 0;
+}
+
+.lcd-progress-track {
+  width: 100%;
+  height: 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.lcd-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #3b82f6 0%, #38bdf8 60%, #34d399 100%);
+  transition: width 0.12s linear;
+
+  &.indeterminate {
+    animation: indeterminate-slide 1.3s ease-in-out infinite;
+  }
+}
+
+.lcd-telemetry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  color: #cbd5e1;
+}
+
+.lcd-telemetry-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.lcd-speed {
+  color: #6ee7b7;
+  font-weight: 600;
+}
+
+.lcd-file {
+  color: #94a3b8;
+}
+
+.lcd-error-msg {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.lcd-netdisk-banner {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #fde68a;
+  background: rgba(217, 119, 6, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  border-radius: 8px;
+  padding: 10px 14px;
+}
+
+.lcd-load-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.lcd-action-btn {
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  &.primary {
+    background: #2563eb;
+    border-color: #3b82f6;
+    color: #fff;
+
+    &:hover {
+      background: #1d4ed8;
+    }
+  }
+
+  &:active {
+    transform: translateY(1px);
+  }
 }
 
 canvas.emscripten {
