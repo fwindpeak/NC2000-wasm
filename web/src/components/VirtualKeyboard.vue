@@ -58,17 +58,19 @@
       >
         <template v-if="key.label">
           <span class="deck-sup fun-sup">{{ key.superscript || '\u00A0' }}</span>
-          <button
-            type="button"
-            class="virtual-key"
-            :class="[...(key.classes || []), { pressed: pressedKeys.has(`fun-${colIndex}`) }]"
-            @pointerdown.prevent="handlePointerDown(key, `fun-${colIndex}`)"
-            @pointerup.prevent="handlePointerUp(key, `fun-${colIndex}`)"
-            @pointercancel="handlePointerUp(key, `fun-${colIndex}`)"
-            @pointerleave="handlePointerUp(key, `fun-${colIndex}`)"
-          >
-            <span class="key-label">{{ key.label }}</span>
-          </button>
+          <div class="key-well fun-well">
+            <button
+              type="button"
+              class="virtual-key"
+              :class="[...(key.classes || []), { pressed: pressedKeys.has(`fun-${colIndex}`) }]"
+              @pointerdown.prevent="handlePointerDown(key, `fun-${colIndex}`)"
+              @pointerup.prevent="handlePointerUp(key, `fun-${colIndex}`)"
+              @pointercancel="handlePointerUp(key, `fun-${colIndex}`)"
+              @pointerleave="handlePointerUp(key, `fun-${colIndex}`)"
+            >
+              <span class="key-label">{{ key.label }}</span>
+            </button>
+          </div>
         </template>
         <div v-else class="reset-pinhole-cell" aria-hidden="true">
           <span class="reset-caption">RESET</span>
@@ -85,51 +87,53 @@
         class="key-cell"
       >
         <span class="deck-sup">{{ key.superscript || '\u00A0' }}</span>
-        <button
-          type="button"
-          class="virtual-key"
-          :class="[...(key.classes || []), { pressed: pressedKeys.has(`${rowIndex}-${colIndex}`) }]"
-          @pointerdown.prevent="handlePointerDown(key, `${rowIndex}-${colIndex}`)"
-          @pointerup.prevent="handlePointerUp(key, `${rowIndex}-${colIndex}`)"
-          @pointercancel="handlePointerUp(key, `${rowIndex}-${colIndex}`)"
-          @pointerleave="handlePointerUp(key, `${rowIndex}-${colIndex}`)"
-        >
-          <template v-if="key.classes?.includes('num-key')">
-            <span class="key-label">{{ key.label }}</span>
-            <span class="num-badge">{{ key.subscript }}</span>
-          </template>
-          <template v-else-if="key.icon">
-            <span class="key-icon" :aria-label="key.label">
-              <svg v-if="key.icon === 'pgup'" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
-                <polygon points="8,1.5 14,7 2,7" />
-                <polygon points="8,8.5 14,14 2,14" />
-              </svg>
-              <svg v-else-if="key.icon === 'pgdn'" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
-                <polygon points="2,2 14,2 8,7.5" />
-                <polygon points="2,9 14,9 8,14.5" />
-              </svg>
-              <svg v-else-if="key.icon === 'up'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
-                <polygon points="8,3 14,13 2,13" />
-              </svg>
-              <svg v-else-if="key.icon === 'down'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
-                <polygon points="2,3 14,3 8,13" />
-              </svg>
-              <svg v-else-if="key.icon === 'left'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
-                <rect x="2" y="3" width="2" height="10" rx="0.5" />
-                <polygon points="13.5,2.5 5.5,8 13.5,13.5" />
-              </svg>
-              <svg v-else-if="key.icon === 'right'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
-                <polygon points="2.5,2.5 10.5,8 2.5,13.5" />
-                <rect x="12" y="3" width="2" height="10" rx="0.5" />
-              </svg>
-            </span>
-            <span v-if="key.subscript" class="key-subscript">{{ key.subscript }}</span>
-          </template>
-          <template v-else>
-            <span class="key-label">{{ key.label }}</span>
-            <span v-if="key.subscript" class="key-subscript">{{ key.subscript }}</span>
-          </template>
-        </button>
+        <div class="key-well">
+          <button
+            type="button"
+            class="virtual-key"
+            :class="[...(key.classes || []), { pressed: pressedKeys.has(`${rowIndex}-${colIndex}`) }]"
+            @pointerdown.prevent="handlePointerDown(key, `${rowIndex}-${colIndex}`)"
+            @pointerup.prevent="handlePointerUp(key, `${rowIndex}-${colIndex}`)"
+            @pointercancel="handlePointerUp(key, `${rowIndex}-${colIndex}`)"
+            @pointerleave="handlePointerUp(key, `${rowIndex}-${colIndex}`)"
+          >
+            <template v-if="key.classes?.includes('num-key')">
+              <span class="key-label">{{ key.label }}</span>
+              <span class="num-badge">{{ key.subscript }}</span>
+            </template>
+            <template v-else-if="key.icon">
+              <span class="key-icon" :aria-label="key.label">
+                <svg v-if="key.icon === 'pgup'" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+                  <polygon points="8,1.5 14,7 2,7" />
+                  <polygon points="8,8.5 14,14 2,14" />
+                </svg>
+                <svg v-else-if="key.icon === 'pgdn'" viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true">
+                  <polygon points="2,2 14,2 8,7.5" />
+                  <polygon points="2,9 14,9 8,14.5" />
+                </svg>
+                <svg v-else-if="key.icon === 'up'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+                  <polygon points="8,3 14,13 2,13" />
+                </svg>
+                <svg v-else-if="key.icon === 'down'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+                  <polygon points="2,3 14,3 8,13" />
+                </svg>
+                <svg v-else-if="key.icon === 'left'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+                  <rect x="2" y="3" width="2" height="10" rx="0.5" />
+                  <polygon points="13.5,2.5 5.5,8 13.5,13.5" />
+                </svg>
+                <svg v-else-if="key.icon === 'right'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+                  <polygon points="2.5,2.5 10.5,8 2.5,13.5" />
+                  <rect x="12" y="3" width="2" height="10" rx="0.5" />
+                </svg>
+              </span>
+              <span v-if="key.subscript" class="key-subscript">{{ key.subscript }}</span>
+            </template>
+            <template v-else>
+              <span class="key-label">{{ key.label }}</span>
+              <span v-if="key.subscript" class="key-subscript">{{ key.subscript }}</span>
+            </template>
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -491,7 +495,7 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
 .virtual-keyboard {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   padding: 10px 14px 12px;
   width: 100%;
   touch-action: manipulation;
@@ -500,20 +504,40 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
   .keyboard-row {
     display: grid;
     grid-template-columns: repeat(10, minmax(0, 1fr));
-    gap: 11px;
+    gap: 10px;
     align-items: end;
   }
 
   .fun-row {
-    margin-bottom: 6px;
+    margin-bottom: 4px;
   }
 
   .key-cell {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
     min-width: 0;
+  }
+
+  /* 面板开孔凹槽（真实按键四周均匀 2px 暗缝隙 + 白色面板切口高光倒角） */
+  .key-well {
+    width: 100%;
+    padding: 2px 2px 2.5px;
+    border-radius: 11px;
+    background: linear-gradient(180deg, #32363f 0%, #484d58 52%, #5d626e 100%);
+    box-shadow:
+      inset 0 2px 3px rgba(10, 13, 18, 0.72),
+      inset 0 -1px 1px rgba(255, 255, 255, 0.14),
+      0 1px 0 rgba(255, 255, 255, 0.94),
+      0 -1px 0 rgba(126, 122, 114, 0.36);
+    display: flex;
+    align-items: stretch;
+  }
+
+  .fun-well {
+    border-radius: 12px;
+    padding: 2px 2px 2.5px;
   }
 
   .deck-sup {
@@ -564,13 +588,22 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
       0 1px 0 rgba(255, 255, 255, 0.85);
   }
 
-  /* 标准拉丝银灰键帽 */
+  /* 标准珍珠银灰立体键帽（通过 CSS 变量统一驱动各色键帽的 3D 下裙边与落影，保证与双色数字键等高对齐） */
   .virtual-key {
+    --cap-top: #eef0f4;
+    --cap-mid: #dbdfe6;
+    --cap-bot: #c6cbd5;
+    --cap-border: #969da9;
+    --cap-skirt: #838a97;
+    --cap-shadow: rgba(14, 18, 26, 0.55);
+    --cap-highlight: rgba(255, 255, 255, 0.92);
+    --cap-rim-bot: rgba(255, 255, 255, 0.25);
+
     width: 100%;
     height: 48px;
-    padding: 4px 8px;
-    background: linear-gradient(180deg, #e7eaef 0%, #d4d8e0 55%, #c4c9d3 100%);
-    border: 1px solid #9ba1ad;
+    padding: 3px 8px 6px;
+    background: linear-gradient(180deg, var(--cap-top) 0%, var(--cap-mid) 54%, var(--cap-bot) 100%);
+    border: 1px solid var(--cap-border);
     border-radius: 9px;
     color: #202530;
     display: flex;
@@ -583,11 +616,14 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
     cursor: pointer;
     user-select: none;
     position: relative;
-    transition: transform 0.06s ease, box-shadow 0.06s ease, filter 0.1s ease;
+    transition: transform 0.06s ease, box-shadow 0.06s ease, filter 0.08s ease;
     box-shadow:
-      0 3px 0 #8a909c,
-      0 5px 7px rgba(24, 30, 42, 0.16),
-      inset 0 1px 0 rgba(255, 255, 255, 0.88);
+      0 1.5px 2px var(--cap-shadow),
+      inset 0 -3.5px 0 var(--cap-skirt),
+      inset 0 -4.5px 1px var(--cap-rim-bot),
+      inset 0 1.5px 1px var(--cap-highlight),
+      inset 1px 0 0 rgba(255, 255, 255, 0.38),
+      inset -1px 0 0 rgba(255, 255, 255, 0.24);
 
     &:hover {
       filter: brightness(1.03);
@@ -595,20 +631,28 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
 
     &:active,
     &.pressed {
-      transform: translateY(2px);
+      transform: translateY(1.5px);
+      padding-top: 5px;
+      padding-bottom: 4px;
       box-shadow:
-        0 1px 0 #8a909c,
-        0 1px 2px rgba(24, 30, 42, 0.18),
-        inset 0 1px 2px rgba(0, 0, 0, 0.12);
+        0 0.5px 1px var(--cap-shadow),
+        inset 0 -1px 0 var(--cap-skirt),
+        inset 0 1.5px 2px rgba(0, 0, 0, 0.16);
     }
   }
 
   /* 顶部细长椭圆功能键 */
   .fun-key {
-    height: 34px;
+    height: 35px;
     border-radius: 10px;
     font-size: 16px;
-    padding: 0 6px;
+    padding: 1px 6px 4px;
+
+    &:active,
+    &.pressed {
+      padding-top: 3px;
+      padding-bottom: 2px;
+    }
 
     .key-label {
       font-weight: 700;
@@ -618,69 +662,94 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
 
   /* 发音 / 报时：柔和冰蓝色 */
   .fun-sky {
-    background: linear-gradient(180deg, #9ad0ec 0%, #74b8df 60%, #60a7d1 100%);
-    border-color: #4d8fb8;
+    --cap-top: #a7d8f0;
+    --cap-mid: #7dc0e3;
+    --cap-bot: #65acd4;
+    --cap-border: #4b8db6;
+    --cap-skirt: #3c79a0;
+    --cap-shadow: rgba(18, 46, 68, 0.45);
+    --cap-highlight: rgba(255, 255, 255, 0.72);
     color: #163650;
-    box-shadow:
-      0 3px 0 #4582a8,
-      0 4px 6px rgba(24, 52, 76, 0.18),
-      inset 0 1px 0 rgba(255, 255, 255, 0.7);
-
-    &:active,
-    &.pressed {
-      box-shadow:
-        0 1px 0 #4582a8,
-        0 1px 2px rgba(24, 52, 76, 0.18);
-    }
   }
 
   /* 英汉~网络：柔和鼠尾草绿 */
   .fun-sage {
-    background: linear-gradient(180deg, #bad2a6 0%, #9ebb87 60%, #8aa972 100%);
-    border-color: #6f8e58;
+    --cap-top: #c2d9af;
+    --cap-mid: #a4c18d;
+    --cap-bot: #8ead76;
+    --cap-border: #6d8c56;
+    --cap-skirt: #597644;
+    --cap-shadow: rgba(26, 46, 18, 0.42);
+    --cap-highlight: rgba(255, 255, 255, 0.68);
     color: #1f3317;
-    box-shadow:
-      0 3px 0 #627e4c,
-      0 4px 6px rgba(32, 52, 24, 0.16),
-      inset 0 1px 0 rgba(255, 255, 255, 0.65);
-
-    &:active,
-    &.pressed {
-      box-shadow:
-        0 1px 0 #627e4c,
-        0 1px 2px rgba(32, 52, 24, 0.16);
-    }
   }
 
-  /* 嵌入式数字双色键帽（左银灰 + 右薰衣草靛蓝） */
+  /* 嵌入式数字双色键帽（左银灰 + 右薰衣草靛蓝，左右各自独立匹配的 3D 底部厚度与倒角） */
   .num-key {
     padding: 0;
     overflow: hidden;
     gap: 0;
+    border-color: #7d819e;
+    box-shadow:
+      0 1.5px 2px rgba(14, 16, 30, 0.56),
+      inset 0 1px 0 rgba(255, 255, 255, 0.55);
 
     .key-label {
       flex: 1;
       height: 100%;
+      padding-bottom: 3.5px;
       font-size: 21px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       color: #202530;
+      background: linear-gradient(180deg, #eef0f4 0%, #dbdfe6 54%, #c6cbd5 100%);
+      box-shadow:
+        inset 0 -3.5px 0 #838a97,
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.9),
+        inset 1px 0 0 rgba(255, 255, 255, 0.42);
     }
 
     .num-badge {
       flex: 1;
       height: 100%;
+      padding-bottom: 3.5px;
       font-size: 21px;
       font-weight: 700;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      background: linear-gradient(180deg, #7e7fd1 0%, #6566be 62%, #5556ab 100%);
+      background: linear-gradient(180deg, #8b8cd9 0%, #6d6ec4 56%, #595aad 100%);
       color: #ffffff;
       box-shadow:
-        inset 1px 0 0 rgba(255, 255, 255, 0.25),
-        inset 0 1px 0 rgba(255, 255, 255, 0.32);
+        inset 0 -3.5px 0 #40418a,
+        inset 1px 0 0 rgba(255, 255, 255, 0.24),
+        inset 0 1.5px 1px rgba(255, 255, 255, 0.36);
+    }
+
+    &:active,
+    &.pressed {
+      transform: translateY(1.5px);
+      padding: 0;
+      box-shadow:
+        0 0.5px 1px rgba(14, 16, 30, 0.46),
+        inset 0 1px 2px rgba(0, 0, 0, 0.16);
+
+      .key-label {
+        padding-top: 2px;
+        padding-bottom: 1px;
+        box-shadow:
+          inset 0 -1px 0 #838a97,
+          inset 0 1.5px 2px rgba(0, 0, 0, 0.14);
+      }
+
+      .num-badge {
+        padding-top: 2px;
+        padding-bottom: 1px;
+        box-shadow:
+          inset 0 -1px 0 #40418a,
+          inset 0 1.5px 2px rgba(0, 0, 0, 0.18);
+      }
     }
   }
 
@@ -693,7 +762,7 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
   .num-key-dot {
     .key-label {
       font-size: 24px;
-      padding-bottom: 6px;
+      padding-bottom: 8px;
     }
 
     .num-badge {
@@ -703,52 +772,49 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
 
   /* 输入（Enter）键：NC2600C 经典青蓝强调色 */
   .enter-key {
-    background: linear-gradient(180deg, #93d3ec 0%, #6ebde0 62%, #58aad0 100%);
-    border-color: #468eb2;
+    --cap-top: #a2dcf2;
+    --cap-mid: #77c3e4;
+    --cap-bot: #5eb0d5;
+    --cap-border: #438bb0;
+    --cap-skirt: #347496;
+    --cap-shadow: rgba(16, 48, 70, 0.48);
+    --cap-highlight: rgba(255, 255, 255, 0.76);
     color: #13364a;
     font-size: 16px;
-    box-shadow:
-      0 3px 0 #3f81a3,
-      0 5px 7px rgba(20, 52, 74, 0.2),
-      inset 0 1px 0 rgba(255, 255, 255, 0.72);
 
     .key-subscript {
       color: #1d4e6b;
     }
-
-    &:active,
-    &.pressed {
-      box-shadow:
-        0 1px 0 #3f81a3,
-        0 1px 2px rgba(20, 52, 74, 0.2);
-    }
   }
 
-  /* 求助键：轻柔蓝灰 */
+  /* 求助键：柔和蓝灰（匹配同色系蓝灰 3D 裙边与落影） */
   .help-key {
-    background: linear-gradient(180deg, #b5c7e6 0%, #99b0d8 62%, #869fc9 100%);
-    border-color: #6c84ae;
+    --cap-top: #c2d3ee;
+    --cap-mid: #a0b7de;
+    --cap-bot: #8ba4ce;
+    --cap-border: #6981ac;
+    --cap-skirt: #546c96;
+    --cap-shadow: rgba(22, 38, 68, 0.45);
+    --cap-highlight: rgba(255, 255, 255, 0.72);
     color: #1b2f52;
     font-size: 16px;
-    box-shadow:
-      0 3px 0 #5f769e,
-      0 4px 6px rgba(24, 40, 72, 0.16),
-      inset 0 1px 0 rgba(255, 255, 255, 0.65);
-
-    &:active,
-    &.pressed {
-      box-shadow:
-        0 1px 0 #5f769e,
-        0 1px 2px rgba(24, 40, 72, 0.16);
-    }
   }
 
-  /* 跳出键：柔和暖米灰 */
+  /* 跳出键：柔和暖粉（匹配同色系玫瑰粉 3D 裙边与暖粉落影） */
   .esc-key {
-    background: linear-gradient(180deg, #efe4e1 0%, #e1d0cc 62%, #d3beb9 100%);
-    border-color: #aa918b;
+    --cap-top: #f7e2df;
+    --cap-mid: #e9c9c3;
+    --cap-bot: #d9b1aa;
+    --cap-border: #b4867e;
+    --cap-skirt: #9f6f67;
+    --cap-shadow: rgba(96, 38, 32, 0.44);
+    --cap-highlight: rgba(255, 248, 246, 0.82);
     color: #6b2920;
     font-size: 16px;
+
+    .key-subscript {
+      color: #7d3a31;
+    }
   }
 
   .mod-key {
@@ -756,7 +822,6 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
   }
 
   .nav-key {
-    background: linear-gradient(180deg, #e7eaef 0%, #d4d8e0 55%, #c4c9d3 100%);
     color: #c86d2d;
     gap: 6px;
 
