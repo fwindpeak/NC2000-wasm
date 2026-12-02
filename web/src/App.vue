@@ -228,6 +228,8 @@ const isFitMode = ref(true);
 const autoFitEnabled = ref(true);
 const deviceBaseWidth = ref(1036);
 const deviceBaseHeight = ref(1000);
+const stageViewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280);
+const stageViewportHeight = ref(typeof window !== 'undefined' ? window.innerHeight : 800);
 const stageVerticalOffsetPx = ref(0);
 
 // 折叠屏设备自适应（外屏展示折叠合盖态，内屏展示上下分屏 / 物理折痕对齐）
@@ -304,6 +306,15 @@ const isFoldableInner = computed(
   () => isFoldableActive.value && (foldableState.value.posture === 'inner' || foldableState.value.posture === 'tabletop')
 );
 const isFoldableTabletop = computed(() => isFoldableActive.value && foldableState.value.posture === 'tabletop');
+const isPortraitStage = computed(() => stageViewportHeight.value > stageViewportWidth.value);
+// 折叠屏竖屏外屏合盖态：机身顺应书本折叠转轴逆时针旋转 90° 竖向满屏展示（转轴在左侧脊柱、卡扣在右侧开口边）
+const isOuterCoverVertical = computed(
+  () => isFoldableOuter.value && isFolded.value && isPortraitStage.value
+);
+const isOuterCoverCompactFit = computed(() => isFoldableOuter.value && isFolded.value);
+// 合盖后实际可见外壳的纵向跨度（顶部铰链耳 ~5px 至底部卡扣舌片 +14px）与几何中心 Y
+const foldedCoverVisibleHeight = computed(() => lidBaseHeight.value + 44);
+const foldedCoverCenterY = computed(() => lidBaseHeight.value + 24.5);
 const foldableStatusLabel = computed(() => {
   const st = foldableState.value;
   if (!st.isFoldable) return '未检测到折叠屏';
@@ -317,15 +328,47 @@ const outerCoverHintText = computed(() =>
   isFoldableOuter.value ? '展开内屏进入上下屏 · 点击可开盖' : '点击翻开机身'
 );
 
-const zoomSizerStyle = computed(() => ({
-  width: `${Math.round(deviceBaseWidth.value * currentZoom.value)}px`,
-  height: `${Math.round(deviceBaseHeight.value * currentZoom.value)}px`,
-  transform: stageVerticalOffsetPx.value !== 0 ? `translateY(${stageVerticalOffsetPx.value}px)` : undefined,
-}));
+const zoomSizerStyle = computed(() => {
+  if (isOuterCoverVertical.value) {
+    return {
+      width: `${Math.round(foldedCoverVisibleHeight.value * currentZoom.value)}px`,
+      height: `${Math.round(deviceBaseWidth.value * currentZoom.value)}px`,
+    };
+  }
+  if (isOuterCoverCompactFit.value) {
+    return {
+      width: `${Math.round(deviceBaseWidth.value * currentZoom.value)}px`,
+      height: `${Math.round(foldedCoverVisibleHeight.value * currentZoom.value)}px`,
+    };
+  }
+  return {
+    width: `${Math.round(deviceBaseWidth.value * currentZoom.value)}px`,
+    height: `${Math.round(deviceBaseHeight.value * currentZoom.value)}px`,
+    transform: stageVerticalOffsetPx.value !== 0 ? `translateY(${stageVerticalOffsetPx.value}px)` : undefined,
+  };
+});
 
-const zoomTransformStyle = computed(() => ({
-  transform: `scale(${currentZoom.value})`,
-}));
+const zoomTransformStyle = computed(() => {
+  if (isOuterCoverVertical.value) {
+    return {
+      left: '50%',
+      top: '50%',
+      transformOrigin: '0 0',
+      transform: `rotate(-90deg) scale(${currentZoom.value}) translate(${(-deviceBaseWidth.value * 0.5).toFixed(1)}px, ${(-foldedCoverCenterY.value).toFixed(1)}px)`,
+    };
+  }
+  if (isOuterCoverCompactFit.value) {
+    return {
+      left: '50%',
+      top: '50%',
+      transformOrigin: '0 0',
+      transform: `scale(${currentZoom.value}) translate(${(-deviceBaseWidth.value * 0.5).toFixed(1)}px, ${(-foldedCoverCenterY.value).toFixed(1)}px)`,
+    };
+  }
+  return {
+    transform: `scale(${currentZoom.value})`,
+  };
+});
 
 // 精确三次贝塞尔缓动求值（牛顿迭代），提供自然有阻尼感的机械翻盖手感
 function evalCubicBezier(t: number, x1: number, y1: number, x2: number, y2: number): number {
@@ -527,6 +570,9 @@ function setFolded(nextFolded: boolean) {
   measureDeviceBaseSize();
   isFolded.value = nextFolded;
   animateFoldTo(nextFolded ? 1 : 0);
+  if (isFoldableOuter.value && (isFitMode.value || autoFitEnabled.value)) {
+    nextTick(() => fitToScreen());
+  }
 }
 
 function toggleFold() {
@@ -630,15 +676,35 @@ function handleFoldableAutoChange(event: Event) {
   syncFoldablePosture(true);
 }
 
-// 适应右侧舞台区域缩放（在折叠屏物理上下分屏模式下自动将转轴对齐至屏幕折痕）
+// 适应右侧舞台区域缩放（在折叠屏外屏合盖态自动 90° 竖向满屏；物理上下分屏模式下自动将转轴对齐至屏幕折痕）
 function fitToScreen() {
   if (!stageViewportRef.value || !deviceRef.value) return;
   measureDeviceBaseSize();
 
+  const vpW = stageViewportRef.value.clientWidth;
+  const vpH = stageViewportRef.value.clientHeight;
+  stageViewportWidth.value = vpW;
+  stageViewportHeight.value = vpH;
+
+  if (isOuterCoverCompactFit.value) {
+    stageVerticalOffsetPx.value = 0;
+    const isPortrait = vpH > vpW;
+    const padX = isPortrait ? 24 : 28;
+    const padY = isPortrait ? 78 : 74;
+    const availableWidth = Math.max(180, vpW - padX);
+    const availableHeight = Math.max(200, vpH - padY);
+
+    const visualBaseW = isPortrait ? foldedCoverVisibleHeight.value : deviceBaseWidth.value;
+    const visualBaseH = isPortrait ? deviceBaseWidth.value : foldedCoverVisibleHeight.value;
+    const fitZoom = Math.min(availableWidth / visualBaseW, availableHeight / visualBaseH, 1.15);
+    applyZoom(fitZoom);
+    return;
+  }
+
   const padX = isDesktop.value ? 32 : (isFoldableInner.value ? 6 : 8);
   const padY = isDesktop.value ? 24 : (isFoldableInner.value ? 6 : 10);
-  const availableWidth = Math.max(240, stageViewportRef.value.clientWidth - padX);
-  const availableHeight = Math.max(200, stageViewportRef.value.clientHeight - padY);
+  const availableWidth = Math.max(240, vpW - padX);
+  const availableHeight = Math.max(200, vpH - padY);
 
   const split = foldableState.value.split;
   if (isFoldableTabletop.value && !isFolded.value && split?.orientation === 'vertical') {
@@ -2644,6 +2710,7 @@ onUnmounted(() => {
         :class="{
           'is-fit-mode': autoFitEnabled,
           'is-foldable-outer': isFoldableOuter,
+          'is-foldable-outer-vertical': isOuterCoverVertical,
           'is-foldable-inner': isFoldableInner && !isFolded,
           'is-foldable-tabletop': isFoldableTabletop && !isFolded,
         }"
@@ -2772,6 +2839,7 @@ onUnmounted(() => {
                       :folded="isFolded"
                       :animating="isAnimatingFold"
                       :open-hint-text="outerCoverHintText"
+                      :hide-hint="isFoldableOuter"
                       @open="setFolded(false)"
                     />
                   </div>
@@ -3929,6 +3997,11 @@ body,
 
   &.is-fit-mode {
     overflow: hidden;
+  }
+
+  /* 折叠屏竖屏外屏合盖态：为底部提示条预留安全间距，让 90° 竖排机身视觉居中 */
+  &.is-foldable-outer-vertical {
+    padding: 12px 12px calc(62px + env(safe-area-inset-bottom));
   }
 
   /* 折叠屏内屏上下分屏氛围：上屏区清透亮面 + 中央转轴折痕光影 + 下屏键盘暖灰桌面 */

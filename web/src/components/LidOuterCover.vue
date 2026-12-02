@@ -87,7 +87,7 @@
       <div class="cover-accent-groove" aria-hidden="true"></div>
 
       <!-- 折叠态轻量提示（悬停时柔和显现） -->
-      <div v-if="folded && !animating" class="cover-open-hint">
+      <div v-if="folded && !animating && !hideHint" class="cover-open-hint">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="18 15 12 9 6 15" />
         </svg>
@@ -129,12 +129,14 @@ const props = withDefaults(
     folded?: boolean;
     animating?: boolean;
     openHintText?: string;
+    hideHint?: boolean;
   }>(),
   {
     modelTag: 'NC2600C',
     folded: false,
     animating: false,
     openHintText: '点击翻开机身',
+    hideHint: false,
   }
 );
 
