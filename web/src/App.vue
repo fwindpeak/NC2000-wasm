@@ -818,12 +818,38 @@ function handleZoomSliderChange(event: Event) {
   applyZoom(parseFloat(target.value));
 }
 
+// PWA 安装提示
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+const deferredInstallPrompt = shallowRef<BeforeInstallPromptEvent | null>(null);
+
+function handleBeforeInstallPrompt(event: Event) {
+  event.preventDefault();
+  deferredInstallPrompt.value = event as BeforeInstallPromptEvent;
+}
+
+function handleAppInstalled() {
+  deferredInstallPrompt.value = null;
+}
+
+async function triggerPwaInstall() {
+  const promptEvent = deferredInstallPrompt.value;
+  if (!promptEvent) return;
+  await promptEvent.prompt();
+  await promptEvent.userChoice;
+  deferredInstallPrompt.value = null;
+}
+
 // 生命周期钩子
 onMounted(() => {
   document.addEventListener('keydown', blockSdlKeyboardInInputs, false);
   document.addEventListener('keyup', blockSdlKeyboardInInputs, false);
   document.addEventListener('keypress', blockSdlKeyboardInInputs, false);
   window.addEventListener('resize', handleWindowResize);
+  window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+  window.addEventListener('appinstalled', handleAppInstalled);
 
   // 监听右侧舞台与设备容器尺寸变化，PC 侧边栏展开/收起或窗口缩放时自动精确适配
   if (typeof ResizeObserver !== 'undefined') {
@@ -854,6 +880,8 @@ onUnmounted(() => {
   document.removeEventListener('keyup', blockSdlKeyboardInInputs, false);
   document.removeEventListener('keypress', blockSdlKeyboardInInputs, false);
   window.removeEventListener('resize', handleWindowResize);
+  window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+  window.removeEventListener('appinstalled', handleAppInstalled);
   resizeObserver?.disconnect();
 });
 </script>
@@ -1160,6 +1188,15 @@ onUnmounted(() => {
             <span v-show="showSpinner" class="mini-spinner"></span>
             <span class="boot-status-text">{{ statusText }}</span>
           </div>
+          <button
+            v-if="deferredInstallPrompt"
+            type="button"
+            class="pwa-install-btn"
+            title="将文曲星模拟器安装到桌面或主屏幕（支持离线运行）"
+            @click="triggerPwaInstall"
+          >
+            安装应用
+          </button>
           <div class="quick-zoom-bar">
             <button type="button" class="topbar-pill" :class="{ active: autoFitEnabled }" title="自适应当前视口"
               @click="enableFitMode">
@@ -1966,8 +2003,7 @@ body,
   justify-content: space-between;
   gap: 10px;
   border-bottom: 1px solid rgba(24, 26, 31, 0.08);
-  background: rgba(247, 246, 242, 0.78);
-  backdrop-filter: blur(8px);
+  background: rgba(247, 246, 242, 0.96);
   flex-shrink: 0;
 }
 
@@ -2060,6 +2096,25 @@ body,
   }
 }
 
+.pwa-install-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid #b7cceb;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease;
+
+  &:hover {
+    background: var(--accent);
+    color: #fff;
+  }
+}
+
 .quick-zoom-bar {
   display: inline-flex;
   align-items: center;
@@ -2130,7 +2185,11 @@ body,
   transform-origin: top left;
   display: flex;
   flex-direction: column;
-  filter: drop-shadow(0 22px 34px rgba(24, 28, 38, 0.22)) drop-shadow(0 5px 10px rgba(24, 28, 38, 0.1));
+  /* 使用廉价的 box-shadow 替代 filter: drop-shadow，避免每帧 Canvas 刷新触发全机身双层高斯模糊重绘 */
+  border-radius: 16px 16px 20px 20px;
+  box-shadow:
+    0 20px 38px rgba(24, 28, 38, 0.2),
+    0 5px 12px rgba(24, 28, 38, 0.1);
   user-select: none;
 }
 
@@ -2180,6 +2239,8 @@ body,
     inset 0 3px 7px rgba(0, 0, 0, 0.58),
     0 1px 0 rgba(255, 255, 255, 0.14);
   line-height: 0;
+  /* 独立绘制边界，防止 60fps Canvas 刷新波及周围机身与键盘 DOM 重绘 */
+  contain: layout paint;
 }
 
 /* 屏幕内加载进度 HUD */
@@ -2387,6 +2448,7 @@ canvas.emscripten {
   background-color: #111;
   width: 972px;
   height: 435px;
+  transform: translateZ(0);
 }
 
 /* 屏幕下方 1~9 丝印编号，保持精确对齐 LCD 底部图标 */

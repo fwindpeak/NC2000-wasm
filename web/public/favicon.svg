@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f5f3ec"/>
+      <stop offset="100%" stop-color="#e3dfd4"/>
+    </linearGradient>
+    <linearGradient id="lidRim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#dfd7c9"/>
+      <stop offset="100%" stop-color="#bcb3a3"/>
+    </linearGradient>
+    <linearGradient id="bezel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6b7079"/>
+      <stop offset="100%" stop-color="#4f545e"/>
+    </linearGradient>
+    <linearGradient id="lcd" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c3d1b0"/>
+      <stop offset="100%" stop-color="#a8ba93"/>
+    </linearGradient>
+    <linearGradient id="deck" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbfaf7"/>
+      <stop offset="100%" stop-color="#e7e4dc"/>
+    </linearGradient>
+    <linearGradient id="hinge" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#b2a794"/>
+      <stop offset="45%" stop-color="#efe8dc"/>
+      <stop offset="100%" stop-color="#8c8272"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#181c26" flood-opacity="0.22"/>
+    </filter>
+  </defs>
+
+  <!-- App Icon Rounded Background -->
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+
+  <!-- Miniature NC2600C Clamshell Device -->
+  <g filter="url(#cardShadow)">
+    <!-- Upper Lid -->
+    <rect x="64" y="64" width="384" height="206" rx="22" fill="url(#lidRim)" stroke="#9c9384" stroke-width="4"/>
+    <!-- Dark Grey LCD Bezel -->
+    <rect x="78" y="78" width="356" height="176" rx="12" fill="url(#bezel)"/>
+    <!-- Retro Olive-Green LCD Screen -->
+    <rect x="92" y="92" width="328" height="148" rx="6" fill="url(#lcd)" stroke="#3e444d" stroke-width="3"/>
+
+    <!-- Subtle LCD Grid Lines -->
+    <g stroke="#8ea07a" stroke-opacity="0.35" stroke-width="1">
+      <line x1="94" y1="128" x2="418" y2="128"/>
+      <line x1="94" y1="166" x2="418" y2="166"/>
+      <line x1="94" y1="204" x2="418" y2="204"/>
+    </g>
+
+    <!-- Crisp Pixel-Art "文" on LCD -->
+    <g fill="#1c271b">
+      <!-- Top dot -->
+      <rect x="246" y="106" width="20" height="14" rx="2"/>
+      <!-- Horizontal bar -->
+      <rect x="190" y="126" width="132" height="14" rx="2"/>
+      <!-- Left-to-right diagonal strokes -->
+      <rect x="218" y="140" width="18" height="18" rx="1"/>
+      <rect x="276" y="140" width="18" height="18" rx="1"/>
+      <rect x="234" y="158" width="18" height="18" rx="1"/>
+      <rect x="260" y="158" width="18" height="18" rx="1"/>
+      <rect x="246" y="174" width="20" height="16" rx="1"/>
+      <rect x="224" y="188" width="22" height="16" rx="1"/>
+      <rect x="266" y="188" width="22" height="16" rx="1"/>
+      <rect x="194" y="204" width="30" height="16" rx="2"/>
+      <rect x="288" y="204" width="30" height="16" rx="2"/>
+    </g>
+
+    <!-- Clamshell Hinge -->
+    <rect x="68" y="264" width="376" height="22" fill="#dedbd4"/>
+    <rect x="82" y="265" width="76" height="20" rx="10" fill="url(#hinge)"/>
+    <rect x="354" y="265" width="76" height="20" rx="10" fill="url(#hinge)"/>
+
+    <!-- Lower Pearl-White Keyboard Deck -->
+    <rect x="64" y="284" width="384" height="164" rx="22" fill="url(#deck)" stroke="#b8b3a8" stroke-width="4"/>
+
+    <!-- Top Function Pills (Sky Blue + Sage Green) -->
+    <rect x="86" y="306" width="54" height="22" rx="8" fill="#6fb4dc"/>
+    <rect x="150" y="306" width="54" height="22" rx="8" fill="#9bb885"/>
+    <rect x="214" y="306" width="54" height="22" rx="8" fill="#9bb885"/>
+    <rect x="278" y="306" width="54" height="22" rx="8" fill="#9bb885"/>
+    <rect x="342" y="306" width="84" height="22" rx="8" fill="#9bb885"/>
+
+    <!-- Row 1 Silver + Lavender Numpad -->
+    <rect x="86" y="340" width="60" height="28" rx="7" fill="#cdd2db"/>
+    <rect x="156" y="340" width="60" height="28" rx="7" fill="#cdd2db"/>
+    <rect x="226" y="340" width="60" height="28" rx="7" fill="#6c6dc4"/>
+    <rect x="296" y="340" width="60" height="28" rx="7" fill="#6c6dc4"/>
+    <rect x="366" y="340" width="60" height="28" rx="7" fill="#cdd2db"/>
+
+    <!-- Row 2 Silver + Lavender + Cyan Enter -->
+    <rect x="86" y="378" width="60" height="28" rx="7" fill="#cdd2db"/>
+    <rect x="156" y="378" width="60" height="28" rx="7" fill="#cdd2db"/>
+    <rect x="226" y="378" width="60" height="28" rx="7" fill="#6c6dc4"/>
+    <rect x="296" y="378" width="60" height="28" rx="7" fill="#6c6dc4"/>
+    <rect x="366" y="378" width="60" height="28" rx="7" fill="#6ab9dc"/>
+
+    <!-- Row 3 Bottom Accent Keys -->
+    <rect x="86" y="414" width="76" height="20" rx="6" fill="#9db3d8"/>
+    <rect x="172" y="414" width="114" height="20" rx="6" fill="#cdd2db"/>
+    <rect x="296" y="414" width="60" height="20" rx="6" fill="#d9c6c1"/>
+    <rect x="366" y="414" width="60" height="20" rx="6" fill="#d99058"/>
+  </g>
+</svg>

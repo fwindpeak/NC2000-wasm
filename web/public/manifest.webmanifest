@@ -1,0 +1,40 @@
+{
+  "id": "./",
+  "name": "WQXSIM · 文曲星模拟器",
+  "short_name": "文曲星",
+  "description": "在浏览器中运行文曲星 NC2000 / NC2600C / NC1020 / PC1000 / NC3000 模拟器（WebAssembly 版）",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#e8e6df",
+  "theme_color": "#f7f6f2",
+  "categories": ["utilities", "education", "games"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
