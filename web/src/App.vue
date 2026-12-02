@@ -217,8 +217,8 @@ const loadState = reactive({
 const currentZoom = ref(1.0);
 const isFitMode = ref(true);
 const autoFitEnabled = ref(true);
-const deviceBaseWidth = ref(996);
-const deviceBaseHeight = ref(990);
+const deviceBaseWidth = ref(1036);
+const deviceBaseHeight = ref(1000);
 
 const statusText = ref('正在初始化...');
 const showSpinner = ref(true);
@@ -3189,8 +3189,8 @@ body,
   position: absolute;
   top: 0;
   left: 0;
-  /* 超窄左右边框：972px 画布 + 24px 金属外框 = 996px，手机端几乎零宽度浪费 */
-  width: 996px;
+  /* 972px 画布 + 24px LCD 玻璃左右留白 + 24px 银灰屏框 + 16px 外框 = 1036px */
+  width: 1036px;
   transform-origin: top left;
   display: flex;
   flex-direction: column;
@@ -3271,7 +3271,7 @@ body,
     inset 0 1px 0 rgba(255, 255, 255, 0.72);
 }
 
-/* 哑光银灰拉丝内屏框（还原 NC2600C 银灰面板质感，左右 4px 保持 972px 画布全宽） */
+/* 哑光银灰拉丝内屏框（还原 NC2600C 银灰面板质感，左右留出舒适边框宽度） */
 .wqx-lens {
   background:
     repeating-linear-gradient(
@@ -3282,25 +3282,40 @@ body,
       rgba(0, 0, 0, 0.02) 3px
     ),
     linear-gradient(180deg, #aaafb6 0%, #9b9fa7 55%, #8f939b 100%);
-  padding: 15px 4px 10px;
+  padding: 16px 11px 10px;
   border-bottom: 1px solid #7f848d;
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.48),
     inset 0 -1px 0 rgba(40, 44, 52, 0.2);
 }
 
+/* LCD 玻璃凹槽：使用与 lcdpainter 完全一致的底色 #eaefe5 并在左右增加 12px 呼吸留白，避免左侧进度条紧贴边框 */
 .lcd-cavity {
   position: relative;
-  border-radius: 3px;
+  padding: 0 12px;
+  border-radius: 4px;
   overflow: hidden;
-  background: #000;
+  background: #eaefe5;
+  border: 1px solid #6f747d;
   box-shadow:
-    inset 0 3px 7px rgba(0, 0, 0, 0.52),
-    0 1px 0 rgba(255, 255, 255, 0.35),
-    0 -1px 1px rgba(34, 38, 46, 0.4);
+    0 1px 0 rgba(255, 255, 255, 0.42),
+    0 -1px 1px rgba(34, 38, 46, 0.35);
   line-height: 0;
   /* 独立绘制边界，防止 60fps Canvas 刷新波及周围机身与键盘 DOM 重绘 */
   contain: layout paint;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    z-index: 2;
+    box-shadow:
+      inset 0 3px 6px rgba(24, 30, 26, 0.22),
+      inset 2px 0 4px rgba(24, 30, 26, 0.14),
+      inset -2px 0 4px rgba(24, 30, 26, 0.14);
+  }
 }
 
 /* 屏幕内加载进度 HUD */
@@ -3511,9 +3526,9 @@ canvas.emscripten {
   transform: translateZ(0);
 }
 
-/* 屏幕下方 1~9 丝印编号，保持精确对齐 LCD 底部图标 */
+/* 屏幕下方 1~9 丝印编号，保持精确对齐 LCD 底部图标（含 .lcd-cavity 左侧 12px 玻璃留白 + 1px 边框） */
 .screen_num {
-  padding-left: 218px;
+  padding-left: 231px;
   padding-top: 9px;
   padding-bottom: 2px;
   display: flex;
