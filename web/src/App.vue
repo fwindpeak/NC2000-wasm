@@ -1123,6 +1123,12 @@ onUnmounted(() => {
             </div>
           </section>
         </div>
+
+        <footer class="sidebar-footer">
+          <p class="copyright-notice">
+            <strong>ROM 版权声明：</strong>内置 ROM 均收集于网络，版权归 GGV（金远见 / 文曲星）所有，仅供个人学习研究与怀旧体验，严禁用于商业用途；如涉及侵权请联系删除。
+          </p>
+        </footer>
       </div>
     </aside>
 
@@ -1240,6 +1246,10 @@ onUnmounted(() => {
                         >
                           取消下载
                         </button>
+                      </div>
+
+                      <div class="lcd-copyright">
+                        版权声明：ROM 收集于网络，版权归 GGV 所有，仅供个人学习研究，请勿用于商业用途。
                       </div>
                     </div>
                   </div>
@@ -1378,6 +1388,7 @@ body,
   width: var(--sidebar-width);
   max-width: 100%;
   height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -1453,16 +1464,39 @@ body,
 
 .sidebar-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 12px;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 12px 12px 24px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
+.sidebar-footer {
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+}
+
+.copyright-notice {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+
+  strong {
+    color: var(--ink-secondary);
+    font-weight: 600;
+  }
+}
+
 /* ==================== 折叠分组手风琴 ==================== */
 .menu-group {
+  flex-shrink: 0;
   background: var(--bg-surface);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
@@ -2337,6 +2371,14 @@ body,
   &:active {
     transform: translateY(1px);
   }
+}
+
+.lcd-copyright {
+  font-size: 12px;
+  color: #94a3b8;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 10px;
+  line-height: 1.4;
 }
 
 canvas.emscripten {
