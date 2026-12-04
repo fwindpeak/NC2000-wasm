@@ -8,6 +8,9 @@
 #include "lcdpainter.h"
 #include "json.h"
 #include "comm.h"
+#include "display.h"
+#include <algorithm>
+#include <cmath>
 
 struct TStripeMiscInfo
 {
@@ -109,9 +112,7 @@ void MyLCDView::loadStripeTexture(const char * texpath, SDL_Renderer* render)
             g = 255-((255-g) * alpha) / 255;
             b = 255-((255-b) * alpha) / 255;
             if(alpha!=0) alpha=0xff;
-            r*=r_scale; 
-            b*=b_scale;
-            g*=g_scale;
+            // Keep neutral grayscale in texture; tint dynamically via SDL_SetTextureColorMod in paint()
             color = (alpha << 24) | (r << 16) | (g << 8) | b;
             *bufptr = color << 8 | color >> 24; //turn ARGB to RGBA
             bufptr++;   
@@ -185,7 +186,7 @@ void MyLCDView::initLCDStripe(const char* jsonpath)
     fLCDEmpty = getCoordInfoWithKey(json, "lcdoverlap").texture;
     TStripeMiscInfo gap = getStripeMiscInfo(json);
 
-    // ×óÉÏ½ÇÊýÂë¹Ü
+    // å·¦ä¸Šè§’æ•°ç ç®¡
     fLCDStripes[0]  = getCoordInfoWithKey(json, "lcd_seven_vert3"); //F
     fLCDStripes[1]  = getCoordInfoWithKey(json, "lcd_seven_honz1"); // A
     fLCDStripes[2]  = getCoordInfoWithKey(json, "lcd_seven_vert1"); //B
@@ -194,7 +195,7 @@ void MyLCDView::initLCDStripe(const char* jsonpath)
     fLCDStripes[34] = getCoordInfoWithKey(json, "lcd_seven_honz3"); // D
     fLCDStripes[35] = getCoordInfoWithKey(json, "lcd_seven_vert4"); //E
     int sevenstep = gap.gap.sevenseg;
-    // µÚ¶þÁÐ×ø±êÆ½ÒÆ
+    // ç¬¬äºŒåˆ—åæ ‡å¹³ç§»
     COPYMOVESSD(5, 0, sevenstep);
     COPYMOVESSD(6, 1, sevenstep);
     COPYMOVESSD(7, 2, sevenstep);
@@ -202,7 +203,7 @@ void MyLCDView::initLCDStripe(const char* jsonpath)
     COPYMOVESSD(29, 33, sevenstep);
     COPYMOVESSD(30, 34, sevenstep);
     COPYMOVESSD(31, 35, sevenstep);
-    // µÚÈýÁÐ
+    // ç¬¬ä¸‰åˆ—
     COPYMOVESSD(10, 5, sevenstep);
     COPYMOVESSD(11, 6, sevenstep);
     COPYMOVESSD(13, 7, sevenstep);
@@ -210,7 +211,7 @@ void MyLCDView::initLCDStripe(const char* jsonpath)
     COPYMOVESSD(24, 29, sevenstep);
     COPYMOVESSD(25, 30, sevenstep);
     COPYMOVESSD(26, 31, sevenstep);
-    // µÚËÄÁÐ
+    // ç¬¬å››åˆ—
     COPYMOVESSD(15, 10, sevenstep);
     COPYMOVESSD(16, 11, sevenstep);
     COPYMOVESSD(17, 13, sevenstep);
@@ -306,13 +307,13 @@ void MyLCDView::initLCDStripe(const char* jsonpath)
 static int nc3000_remap(int y){
         switch(y){
             /* right side 1st-7th, compatible with nc2000*/
-            case 4:  //Í¬·´Òå
+            case 4:  //åŒåä¹‰
             case 12:
-            case 20: //Ïà¹Ø×Ö
+            case 20: //ç›¸å…³å­—
             case 28:
-            case 36: //±æÎö
+            case 36: //è¾¨æž
             case 44:
-            case 52: //Àý¾ä
+            case 52: //ä¾‹å¥
                 return y;
             
             /* right side 8th-10th */
@@ -344,14 +345,14 @@ static int nc3000_remap(int y){
                 return 42;
 
             /*left middle icons*/
-            case 37: //pronunciation, ·¢Òô¿ÉÓÃ±êÖ¾
+            case 37: //pronunciation, å‘éŸ³å¯ç”¨æ ‡å¿—
                 return 50;
-            case 43: //alarm, ÄÖÁå¿ªÆô±êÖ¾
+            case 43: //alarm, é—¹é“ƒå¼€å¯æ ‡å¿—
                 return 47;
-            case 54: //ÕûµãÁåÉù¿ªÆô£¨µ«ÊÇnc3000¹Ù·½¹Ì¼þÃ²ËÆÍüÁËÊµÏÖËü£©
+            case 54: //æ•´ç‚¹é“ƒå£°å¼€å¯ï¼ˆä½†æ˜¯nc3000å®˜æ–¹å›ºä»¶è²Œä¼¼å¿˜äº†å®žçŽ°å®ƒï¼‰
                 return 51;
 
-            /*battery, nc2000Ãæ°åÉÏÃ»ÓÐ¶ÔÓ¦Í¼±ê*/
+            /*battery, nc2000é¢æ¿ä¸Šæ²¡æœ‰å¯¹åº”å›¾æ ‡*/
             case 57: return -1;   //battery shell
             case 58: return -1;   //battery bar1
             case 60: return -1;   //battery bar3
@@ -382,9 +383,13 @@ void MyLCDView::setPixel(int x, int y, unsigned char value)
 
 void MyLCDView::paint(SDL_Renderer* render, bool lcdon, bool draw_stripe)
 {
+    const Uint8 mod_r = (Uint8)std::clamp((int)std::lround(255.0 * r_scale), 0, 255);
+    const Uint8 mod_g = (Uint8)std::clamp((int)std::lround(255.0 * g_scale), 0, 255);
+    const Uint8 mod_b = (Uint8)std::clamp((int)std::lround(255.0 * b_scale), 0, 255);
     SDL_SetTextureBlendMode(fLCDTexture, SDL_BLENDMODE_NONE);
+    SDL_SetTextureColorMod(fLCDTexture, mod_r, mod_g, mod_b);
     //SDL_SetRenderDrawColor(render, 0xFF, 0xFD, 0xE8, 0xFF);
-    SDL_SetRenderDrawColor(render, 0xFF*r_scale, 0xFF*g_scale, 0xFF*b_scale, 0xFF);
+    SDL_SetRenderDrawColor(render, mod_r, mod_g, mod_b, 0xFF);
     SDL_RenderClear(render);
     SDL_SetTextureBlendMode(fLCDTexture, SDL_BLENDMODE_BLEND);
     if (lcdon) {
@@ -393,6 +398,8 @@ void MyLCDView::paint(SDL_Renderer* render, bool lcdon, bool draw_stripe)
     }
 
     if(!draw_stripe) return;
+
+    const double stripe_alpha_scale = lcd_get_stripe_alpha_scale();
 
     for (int y = 79; y >= 0; y--) {
         unsigned char pixel = fPixel[160 * y];
@@ -412,7 +419,8 @@ void MyLCDView::paint(SDL_Renderer* render, bool lcdon, bool draw_stripe)
         }
 
         if (pixel) {
-            SDL_SetTextureAlphaMod(fLCDTexture, alpha); 
+            int scaled_alpha = std::clamp((int)std::lround(alpha * stripe_alpha_scale), 0, 255);
+            SDL_SetTextureAlphaMod(fLCDTexture, (Uint8)scaled_alpha);
             TLCDStripe* item = &fLCDStripes[y];
             auto a=SDL_Rect{item->left,item->top,item->texture.w,item->texture.h};
             SDL_RenderCopy(render, fLCDTexture, &item->texture, &a);

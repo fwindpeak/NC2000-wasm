@@ -48,6 +48,21 @@ import {
   type FoldablePosture,
   type FoldableState,
 } from '@/utils/foldable';
+import {
+  DEFAULT_LCD_DISPLAY_CONFIG,
+  LCD_COLOR_PRESETS,
+  LCD_LATENCY_PRESETS,
+  clampContrastOffset,
+  clampLatencyLevel,
+  createWasmLcdBridge,
+  getLcdColorPreset,
+  loadLcdDisplayConfig,
+  saveLcdDisplayConfig,
+  type LcdColorPresetId,
+  type LcdDisplayConfig,
+  type WasmLcdBridge,
+  type WqxSystemBrightnessInfo,
+} from '@/utils/displayConfig';
 
 interface RomConfig {
   name: string;
@@ -231,6 +246,84 @@ const deviceBaseHeight = ref(1000);
 const stageViewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280);
 const stageViewportHeight = ref(typeof window !== 'undefined' ? window.innerHeight : 800);
 const stageVerticalOffsetPx = ref(0);
+
+// 屏幕显示配置（JS 层统一管理、持久化并实时同步到 WASM 渲染层）
+const lcdConfig = reactive<LcdDisplayConfig>(loadLcdDisplayConfig());
+const systemBrightness = reactive<WqxSystemBrightnessInfo>({ level: 0, max: 0 });
+let wasmLcdBridge: WasmLcdBridge | null = null;
+let systemBrightnessTimer: number | null = null;
+
+const activeLcdPreset = computed(() => getLcdColorPreset(lcdConfig.colorPreset));
+const isLcdConfigModified = computed(
+  () =>
+    lcdConfig.colorPreset !== DEFAULT_LCD_DISPLAY_CONFIG.colorPreset ||
+    lcdConfig.pixelGap !== DEFAULT_LCD_DISPLAY_CONFIG.pixelGap ||
+    lcdConfig.followSystemBrightness !== DEFAULT_LCD_DISPLAY_CONFIG.followSystemBrightness ||
+    Math.abs(lcdConfig.contrastOffset - DEFAULT_LCD_DISPLAY_CONFIG.contrastOffset) > 0.001 ||
+    lcdConfig.lcdLatencyLevel !== DEFAULT_LCD_DISPLAY_CONFIG.lcdLatencyLevel
+);
+const latencyLevelLabel = computed(() => {
+  const lv = lcdConfig.lcdLatencyLevel;
+  if (lv <= 0) return '关闭';
+  if (lv === 50) return '50% · 标准';
+  if (lv === 70) return '70% · 柔和';
+  if (lv === 85) return '85% · 16灰';
+  return `${lv}%`;
+});
+const contrastOffsetLabel = computed(() => {
+  const pct = Math.round(lcdConfig.contrastOffset * 100);
+  if (pct === 0) return '默认';
+  return pct > 0 ? `+${pct}%` : `${pct}%`;
+});
+const systemBrightnessBadge = computed(() => {
+  if (!hasBootedMain.value) return '未运行';
+  if (systemBrightness.max <= 0) return '当前机型无系统亮度';
+  return `系统 ${systemBrightness.level}/${systemBrightness.max}`;
+});
+
+function syncLcdConfigToWasm() {
+  saveLcdDisplayConfig({ ...lcdConfig });
+  wasmLcdBridge?.applyConfig(lcdConfig);
+}
+
+watch(
+  () => ({ ...lcdConfig }),
+  () => {
+    syncLcdConfigToWasm();
+  },
+  { deep: true }
+);
+
+function setLcdColorPreset(id: LcdColorPresetId) {
+  lcdConfig.colorPreset = id;
+}
+
+function handleContrastSliderInput(event: Event) {
+  const target = event.target as HTMLInputElement;
+  lcdConfig.contrastOffset = clampContrastOffset(parseFloat(target.value));
+}
+
+function handleLatencySliderInput(event: Event) {
+  const target = event.target as HTMLInputElement;
+  lcdConfig.lcdLatencyLevel = clampLatencyLevel(parseInt(target.value, 10));
+}
+
+function setLcdLatencyLevel(level: number) {
+  lcdConfig.lcdLatencyLevel = clampLatencyLevel(level);
+}
+
+function resetLcdDisplayConfig() {
+  Object.assign(lcdConfig, DEFAULT_LCD_DISPLAY_CONFIG);
+}
+
+function pollSystemBrightness() {
+  if (!hasBootedMain.value || !wasmLcdBridge) return;
+  const info = wasmLcdBridge.getSystemBrightness();
+  if (info.level !== systemBrightness.level || info.max !== systemBrightness.max) {
+    systemBrightness.level = info.level;
+    systemBrightness.max = info.max;
+  }
+}
 
 // 折叠屏设备自适应（外屏展示折叠合盖态，内屏展示上下分屏 / 物理折痕对齐）
 const foldableAutoAdapt = ref(readBoolPref(PREF_FOLDABLE_AUTO, true));
@@ -1573,6 +1666,8 @@ function bootMainWithRom(romKey: string, loadStateFlag = false) {
   } catch (error) {
     console.error('无法获取 send_wqx_cmd 函数:', error);
   }
+  wasmLcdBridge = createWasmLcdBridge(instance);
+  wasmLcdBridge?.applyConfig(lcdConfig);
   const romConfig = romConfigs[romKey] || { args: [] };
   const launchArgs = loadStateFlag ? [...romConfig.args, '--load-state'] : [...romConfig.args];
   activeRomKey.value = romKey;
@@ -1582,6 +1677,8 @@ function bootMainWithRom(romKey: string, loadStateFlag = false) {
   showSpinner.value = false;
   statusText.value = '';
   instance.callMain(launchArgs);
+  wasmLcdBridge?.applyConfig(lcdConfig);
+  pollSystemBrightness();
   console.log('wqxsim 已启动:', romKey, loadStateFlag ? '(带即时存档)' : '(冷启动)');
   if (loadStateFlag) {
     setSaveFeedback('已自动恢复上次即时存档', 'success');
@@ -2150,6 +2247,11 @@ onMounted(() => {
     triggerBackgroundAutoSave();
   }, AUTO_SAVE_INTERVAL_MS);
 
+  // 定期同步文曲星系统亮度档位到前端显示徽章
+  systemBrightnessTimer = window.setInterval(() => {
+    pollSystemBrightness();
+  }, 300);
+
   // 监听右侧舞台与设备容器尺寸变化，PC 侧边栏展开/收起或窗口缩放时自动精确适配
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => {
@@ -2189,6 +2291,10 @@ onUnmounted(() => {
   if (autoSaveTimer !== null) {
     window.clearInterval(autoSaveTimer);
     autoSaveTimer = null;
+  }
+  if (systemBrightnessTimer !== null) {
+    window.clearInterval(systemBrightnessTimer);
+    systemBrightnessTimer = null;
   }
   if (passiveFlashTimer !== null) {
     window.clearTimeout(passiveFlashTimer);
@@ -2382,25 +2488,135 @@ onUnmounted(() => {
             </button>
             <div v-show="openGroups.display" class="group-body">
               <div class="zoom-panel">
-                <div class="zoom-row-head">
-                  <label for="zoom-slider" class="field-label">机身缩放比例</label>
-                  <span class="zoom-value">{{ Math.round(currentZoom * 100) }}%</span>
+                <!-- 屏幕显示配置（JS 层实时控制 WASM 渲染） -->
+                <div class="lcd-config-section">
+                  <div class="foldable-section-head">
+                    <span class="field-label">屏幕配色</span>
+                    <button
+                      v-if="isLcdConfigModified"
+                      type="button"
+                      class="link-btn"
+                      @click="resetLcdDisplayConfig"
+                    >
+                      恢复默认
+                    </button>
+                  </div>
+                  <div class="lcd-preset-grid" role="group" aria-label="屏幕配色方案">
+                    <button
+                      v-for="preset in LCD_COLOR_PRESETS"
+                      :key="preset.id"
+                      type="button"
+                      class="lcd-preset-btn"
+                      :class="{ active: lcdConfig.colorPreset === preset.id }"
+                      :title="preset.description"
+                      @click="setLcdColorPreset(preset.id)"
+                    >
+                      <span
+                        class="lcd-preset-swatch"
+                        :style="{ backgroundColor: preset.swatchBg, '--swatch-ink': preset.swatchInk }"
+                        aria-hidden="true"
+                      ></span>
+                      <span>{{ preset.label }}</span>
+                    </button>
+                  </div>
+
+                  <label class="ui-checkbox">
+                    <input id="lcd-pixel-gap" v-model="lcdConfig.pixelGap" type="checkbox" />
+                    <span>显示点阵像素间隔（关闭为无间隔）</span>
+                  </label>
+
+                  <div class="lcd-latency-block">
+                    <div class="zoom-row-head">
+                      <label for="latency-slider" class="field-label">液晶响应残影</label>
+                      <span class="zoom-value">{{ latencyLevelLabel }}</span>
+                    </div>
+                    <input
+                      id="latency-slider"
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="5"
+                      :value="lcdConfig.lcdLatencyLevel"
+                      class="ui-range"
+                      @input="handleLatencySliderInput"
+                    />
+                    <div class="lcd-latency-presets" role="group" aria-label="残影预设档位">
+                      <button
+                        v-for="preset in LCD_LATENCY_PRESETS"
+                        :key="preset.level"
+                        type="button"
+                        class="seg-btn"
+                        :class="{ active: lcdConfig.lcdLatencyLevel === preset.level }"
+                        :title="preset.title"
+                        @click="setLcdLatencyLevel(preset.level)"
+                      >
+                        {{ preset.label }}
+                      </button>
+                    </div>
+                    <div class="lcd-config-hint">
+                      1000Hz 三阶物理平滑：日常推荐「标准 / 柔和」，看 16 级灰度图可切到「16灰」
+                    </div>
+                  </div>
+
+                  <div class="lcd-contrast-block">
+                    <div class="foldable-section-head">
+                      <label class="ui-checkbox" for="lcd-follow-sys">
+                        <input id="lcd-follow-sys" v-model="lcdConfig.followSystemBrightness" type="checkbox" />
+                        <span>联动系统亮度</span>
+                      </label>
+                      <span
+                        class="foldable-badge"
+                        :class="{ active: lcdConfig.followSystemBrightness && systemBrightness.max > 0 }"
+                      >
+                        {{ systemBrightnessBadge }}
+                      </span>
+                    </div>
+
+                    <div class="zoom-row-head">
+                      <label for="contrast-slider" class="field-label">
+                        {{ lcdConfig.followSystemBrightness ? '对比度微调' : '屏幕对比度' }}
+                      </label>
+                      <span class="zoom-value">{{ contrastOffsetLabel }}</span>
+                    </div>
+                    <input
+                      id="contrast-slider"
+                      type="range"
+                      min="-1"
+                      max="1"
+                      step="0.05"
+                      :value="lcdConfig.contrastOffset"
+                      class="ui-range"
+                      @input="handleContrastSliderInput"
+                    />
+                    <div class="lcd-contrast-scale" aria-hidden="true">
+                      <span>浅</span>
+                      <span>默认</span>
+                      <span>深</span>
+                    </div>
+                  </div>
                 </div>
-                <input id="zoom-slider" type="range" min="0.25" max="2" step="0.05" :value="currentZoom"
-                  class="ui-range" @input="handleZoomSliderChange" />
-                <div class="zoom-actions">
-                  <button type="button" class="ui-btn subtle" @click="resetZoom">100% 原尺寸</button>
-                  <button type="button" class="ui-btn subtle" @click="enableFitMode">适配窗口</button>
+
+                <div class="foldable-section">
+                  <div class="zoom-row-head">
+                    <label for="zoom-slider" class="field-label">机身缩放比例</label>
+                    <span class="zoom-value">{{ Math.round(currentZoom * 100) }}%</span>
+                  </div>
+                  <input id="zoom-slider" type="range" min="0.25" max="2" step="0.05" :value="currentZoom"
+                    class="ui-range" @input="handleZoomSliderChange" />
+                  <div class="zoom-actions">
+                    <button type="button" class="ui-btn subtle" @click="resetZoom">100% 原尺寸</button>
+                    <button type="button" class="ui-btn subtle" @click="enableFitMode">适配窗口</button>
+                  </div>
+                  <div class="zoom-actions">
+                    <button type="button" class="ui-btn subtle" @click="toggleFold">
+                      {{ isFolded ? '翻开文曲星机身' : '合盖折叠机身' }}
+                    </button>
+                  </div>
+                  <label class="ui-checkbox">
+                    <input id="auto-fit" type="checkbox" :checked="autoFitEnabled" @change="handleAutoFitChange" />
+                    <span>随窗口大小自动适配</span>
+                  </label>
                 </div>
-                <div class="zoom-actions">
-                  <button type="button" class="ui-btn subtle" @click="toggleFold">
-                    {{ isFolded ? '翻开文曲星机身' : '合盖折叠机身' }}
-                  </button>
-                </div>
-                <label class="ui-checkbox">
-                  <input id="auto-fit" type="checkbox" :checked="autoFitEnabled" @change="handleAutoFitChange" />
-                  <span>随窗口大小自动适配</span>
-                </label>
 
                 <div class="foldable-section">
                   <div class="foldable-section-head">
@@ -2742,7 +2958,7 @@ onUnmounted(() => {
                     <div class="wqx-lid-inner">
                       <!-- 银灰拉丝内屏框（极窄左右边，严格保持 972x435 画布全宽） -->
                       <div class="wqx-lens">
-                        <div class="lcd-cavity">
+                        <div class="lcd-cavity" :style="{ '--lcd-cavity-bg': activeLcdPreset.cavityBg }">
                           <canvas ref="canvasRef" class="emscripten" oncontextmenu="event.preventDefault()" tabindex="-1"
                             width="972" height="435"></canvas>
 
@@ -3468,6 +3684,120 @@ body,
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.lcd-config-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lcd-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.lcd-preset-btn {
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-sidebar);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover:not(.active) {
+    border-color: var(--border-strong);
+    color: var(--ink-primary);
+  }
+
+  &.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+    box-shadow: 0 0 0 1px rgba(27, 70, 140, 0.15);
+  }
+}
+
+.lcd-preset-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  border: 1px solid rgba(15, 23, 42, 0.24);
+  flex-shrink: 0;
+  position: relative;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    border-radius: 1px;
+    background: var(--swatch-ink, #111);
+    opacity: 0.72;
+  }
+}
+
+.lcd-contrast-block,
+.lcd-latency-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border-hairline);
+}
+
+.lcd-latency-presets {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+
+  .seg-btn {
+    height: 24px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--ink-secondary);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+
+    &:hover:not(.active) {
+      color: var(--ink-primary);
+    }
+
+    &.active {
+      background: var(--bg-surface);
+      color: var(--accent);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+  }
+}
+
+.lcd-config-hint {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.lcd-contrast-scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--ink-muted);
+  margin-top: -3px;
 }
 
 .zoom-row-head {
@@ -4349,13 +4679,14 @@ body,
     inset 0 -1px 0 rgba(40, 44, 52, 0.2);
 }
 
-/* LCD 玻璃凹槽：使用与 lcdpainter 完全一致的底色 #eaefe5 并在左右增加 12px 呼吸留白，避免左侧进度条紧贴边框 */
+/* LCD 玻璃凹槽：底色随 JS 层屏幕配色动态同步并在左右增加 12px 呼吸留白，避免左侧进度条紧贴边框 */
 .lcd-cavity {
   position: relative;
   padding: 0 12px;
   border-radius: 4px;
   overflow: hidden;
-  background: #eaefe5;
+  background: var(--lcd-cavity-bg, #ebf0e6);
+  transition: background-color 0.15s ease;
   border: 1px solid #6f747d;
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.42),
