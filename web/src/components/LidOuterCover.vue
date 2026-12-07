@@ -1,7 +1,7 @@
 <template>
   <div
     class="wqx-outer-cover"
-    :class="{ 'is-folded': folded, 'is-animating': animating }"
+    :class="{ 'is-folded': folded, 'is-animating': animating, 'is-tc800': isTc800 }"
     role="button"
     :tabindex="folded ? 0 : -1"
     :aria-label="folded ? '点击翻开文曲星机身' : undefined"
@@ -9,6 +9,58 @@
     @keydown.enter.prevent="handleCoverClick"
     @keydown.space.prevent="handleCoverClick"
   >
+    <template v-if="isTc800">
+      <!-- TC800 闭合态拉丝银灰顶盖 + 顶部 eDICTIONARY 铭牌 + 中央橙色文曲星圆形徽章 -->
+      <div class="tc800-cover-body">
+        <div class="cover-sheen" aria-hidden="true"></div>
+        <div class="tc800-cover-header" aria-hidden="true">
+          <span class="tc800-header-wing"></span>
+          <span class="tc800-header-title">eDICTIONARY</span>
+          <span class="tc800-header-wing"></span>
+        </div>
+
+        <div class="tc800-cover-plate" aria-hidden="true">
+          <span class="tc800-screw left"></span>
+          <span class="tc800-screw right"></span>
+
+          <div class="tc800-orange-medallion">
+            <svg
+              class="wqx-calligraphy tc800-calligraphy"
+              viewBox="0 0 220 90"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            >
+              <text
+                x="110"
+                y="62"
+                text-anchor="middle"
+                fill="#d5d8de"
+                class="wqx-logo-text"
+              >
+                文曲星
+              </text>
+            </svg>
+          </div>
+        </div>
+
+        <div class="tc800-bottom-dimples" aria-hidden="true">
+          <span class="tc800-dimple low"></span>
+          <span class="tc800-dimple high"></span>
+          <span class="tc800-dimple low"></span>
+        </div>
+
+        <div v-if="folded && !animating && !hideHint" class="cover-open-hint">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="18 15 12 9 6 15" />
+          </svg>
+          <span>{{ openHintText }}</span>
+        </div>
+      </div>
+
+      <div class="cover-bottom-clasp tc800-clasp" aria-hidden="true"></div>
+    </template>
+
+    <template v-else>
     <!-- 左侧香槟金阳极金属护边 -->
     <div class="cover-trim cover-trim-left" aria-hidden="true">
       <span class="trim-chrome-seam"></span>
@@ -117,6 +169,7 @@
       <span class="clasp-rib"></span>
       <span class="clasp-rib"></span>
     </div>
+    </template>
   </div>
 </template>
 
@@ -148,6 +201,8 @@ const displayModel = computed(() => {
   const tag = (props.modelTag || 'NC2600C').trim();
   return tag || 'NC2600C';
 });
+
+const isTc800 = computed(() => displayModel.value.toUpperCase().includes('TC800'));
 
 // 围绕圆形徽章均匀排布的 9 颗环形微凹金属点（3 点钟方向 0° 留给横向雕刻槽）
 const ringDots = computed(() => {
@@ -639,5 +694,186 @@ function handleCoverClick() {
   box-shadow:
     inset 0 1px 1px rgba(0, 0, 0, 0.26),
     0 1px 0 rgba(255, 255, 255, 0.75);
+}
+
+/* ==================== TC800 拉丝银灰 + 橙色文曲星圆标闭合外壳 ==================== */
+.wqx-outer-cover.is-tc800 {
+  background: linear-gradient(180deg, #c1c5cc 0%, #b5b9c0 60%, #a5aab2 100%);
+  border-color: #7c828c;
+  box-shadow:
+    inset 0 2px 2px rgba(255, 255, 255, 0.72),
+    inset 0 -3px 6px rgba(32, 36, 44, 0.28),
+    0 24px 48px rgba(20, 24, 34, 0.28),
+    0 8px 18px rgba(20, 24, 34, 0.16);
+}
+
+.tc800-cover-body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 24px 20px;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.tc800-cover-header {
+  display: grid;
+  grid-template-columns: 150px 1fr 150px;
+  align-items: center;
+  gap: 10px;
+  height: 54px;
+  margin-bottom: 10px;
+}
+
+.tc800-header-wing {
+  height: 44px;
+  border-radius: 6px;
+  border: 1px solid rgba(90, 96, 108, 0.35);
+  background: linear-gradient(180deg, #cfd3da 0%, #bcc1c9 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.tc800-header-title {
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0 0 28px 28px;
+  border: 1px solid rgba(90, 96, 108, 0.38);
+  background: linear-gradient(180deg, #c4c8d0 0%, #b4b9c2 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.45);
+  font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  font-size: 26px;
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: #5b606b;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.tc800-cover-plate {
+  position: relative;
+  flex: 1;
+  border-radius: 10px 10px 42px 42px / 10px 10px 18px 18px;
+  border: 1px solid rgba(92, 98, 108, 0.42);
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.07) 0px,
+      rgba(255, 255, 255, 0.07) 1px,
+      rgba(48, 52, 60, 0.025) 1px,
+      rgba(48, 52, 60, 0.025) 3px
+    ),
+    linear-gradient(180deg, #d1d4da 0%, #c6cad1 52%, #b6bac2 100%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.78),
+    inset 0 -2px 5px rgba(40, 44, 54, 0.16),
+    0 2px 4px rgba(32, 36, 44, 0.12);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tc800-screw {
+  position: absolute;
+  top: 18px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 35%, #656b76 0%, #3a3f48 68%, #242830 100%);
+  border: 1px solid #8a909b;
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.75),
+    0 1px 0 rgba(255, 255, 255, 0.65);
+
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    background: #1c1f26;
+    border-radius: 1px;
+  }
+
+  &::before {
+    width: 11px;
+    height: 2px;
+    transform: translate(-50%, -50%);
+  }
+
+  &::after {
+    width: 2px;
+    height: 11px;
+    transform: translate(-50%, -50%);
+  }
+
+  &.left {
+    left: 22px;
+  }
+
+  &.right {
+    right: 22px;
+  }
+}
+
+.tc800-orange-medallion {
+  width: 204px;
+  height: 204px;
+  border-radius: 50%;
+  padding: 6px;
+  background: radial-gradient(circle at 35% 28%, #f2812b 0%, #e16915 58%, #c9570c 100%);
+  border: 3px solid #cfd3da;
+  box-shadow:
+    inset 0 2px 6px rgba(255, 212, 168, 0.36),
+    inset 0 -3px 6px rgba(105, 42, 4, 0.38),
+    0 0 0 1px rgba(84, 90, 100, 0.55),
+    0 4px 12px rgba(32, 36, 44, 0.2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tc800-calligraphy {
+  width: 86%;
+
+  .wqx-logo-text {
+    font-size: 62px;
+    filter: drop-shadow(0 1px 1px rgba(96, 42, 6, 0.45));
+  }
+}
+
+.tc800-bottom-dimples {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 88px;
+  height: 24px;
+  margin-top: 8px;
+}
+
+.tc800-dimple {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 34%, #e8ebf0 0%, #9fa5af 60%, #6f7580 100%);
+  border: 1px solid #7f8590;
+  box-shadow:
+    inset 0 1px 1.5px rgba(28, 32, 40, 0.45),
+    0 1px 0 rgba(255, 255, 255, 0.7);
+
+  &.high {
+    transform: translateY(-9px);
+  }
+}
+
+.tc800-clasp {
+  width: 112px;
+  height: 10px;
+  background: linear-gradient(180deg, #b0b5bd 0%, #d9dde4 55%, #9ca2ab 100%);
+  border-color: #7d838e;
 }
 </style>

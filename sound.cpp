@@ -166,7 +166,7 @@ void sound_push_dsp_samples(const int16_t* samples, int count) {
 void sound_push_tc800_samples(const int16_t* samples_48k, int count) {
     if (count <= 0) return;
     if (g_audio_device) SDL_LockAudioDevice(g_audio_device);
-    constexpr size_t kTc800MaxQueue = 9600; // 200ms @ 48kHz
+    constexpr size_t kTc800MaxQueue = 14400; // 300ms @ 48kHz
     for (int i = 0; i < count; ++i) {
         if (sound_stream_tc800_host.size() >= kTc800MaxQueue) {
             sound_stream_tc800_host.pop_front();

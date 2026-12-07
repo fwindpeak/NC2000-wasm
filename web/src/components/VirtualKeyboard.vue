@@ -47,12 +47,307 @@
     </div>
   </div>
 
-  <!-- 下机身主键盘区 -->
-  <div v-else class="virtual-keyboard" :class="{ 'is-tc800': isTc800 }">
-    <!-- 顶排功能小键（发音/报时 + RESET孔 + 机型快捷键） -->
+  <!-- 下机身主键盘区：TC800 独立实体还原布局 -->
+  <div v-else-if="isTc800" class="virtual-keyboard tc800-deck-kb">
+    <!-- 顶部控制区：左右对称条形扬声器 + 粉红开/关 + 网络/目录 + 4x2功能/F键 + 橙色发音 -->
+    <div class="tc800-top-band">
+      <div class="tc800-speaker-grille left" aria-hidden="true">
+        <span v-for="i in 8" :key="i" class="tc800-speaker-slot"></span>
+      </div>
+
+      <div class="tc800-power-col">
+        <button
+          type="button"
+          class="tc800-key tc800-pink-key"
+          :class="{ pressed: pressedKeys.has('tc-power') }"
+          aria-label="开/关"
+          @pointerdown.prevent="handlePointerDown(tc800PowerKey, 'tc-power')"
+          @pointerup.prevent="handlePointerUp(tc800PowerKey, 'tc-power')"
+          @pointercancel="handlePointerUp(tc800PowerKey, 'tc-power')"
+          @pointerleave="handlePointerUp(tc800PowerKey, 'tc-power')"
+        >
+          <span>开/关</span>
+        </button>
+      </div>
+
+      <div class="tc800-net-col">
+        <button
+          v-for="(key, idx) in tc800LeftStackKeys"
+          :key="`tc-lstack-${idx}`"
+          type="button"
+          class="tc800-key tc800-pearl-pill"
+          :class="{ pressed: pressedKeys.has(`tc-lstack-${idx}`) }"
+          @pointerdown.prevent="handlePointerDown(key, `tc-lstack-${idx}`)"
+          @pointerup.prevent="handlePointerUp(key, `tc-lstack-${idx}`)"
+          @pointercancel="handlePointerUp(key, `tc-lstack-${idx}`)"
+          @pointerleave="handlePointerUp(key, `tc-lstack-${idx}`)"
+        >
+          <span>{{ key.label }}</span>
+        </button>
+      </div>
+
+      <div class="tc800-center-pills">
+        <div class="tc800-pill-row">
+          <div v-for="(key, idx) in tc800DarkFuncKeys" :key="`tc-dark-${idx}`" class="tc800-pill-cell">
+            <span class="tc800-sup dark-sup">{{ key.superscript }}</span>
+            <button
+              type="button"
+              class="tc800-key tc800-dark-pill"
+              :class="{ pressed: pressedKeys.has(`tc-dark-${idx}`) }"
+              @pointerdown.prevent="handlePointerDown(key, `tc-dark-${idx}`)"
+              @pointerup.prevent="handlePointerUp(key, `tc-dark-${idx}`)"
+              @pointercancel="handlePointerUp(key, `tc-dark-${idx}`)"
+              @pointerleave="handlePointerUp(key, `tc-dark-${idx}`)"
+            >
+              <span>{{ key.label }}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="tc800-pill-row">
+          <div v-for="(key, idx) in tc800FKeys" :key="`tc-f-${idx}`" class="tc800-pill-cell">
+            <span class="tc800-sup">{{ key.superscript }}</span>
+            <button
+              type="button"
+              class="tc800-key tc800-pearl-pill"
+              :class="{ pressed: pressedKeys.has(`tc-f-${idx}`) }"
+              @pointerdown.prevent="handlePointerDown(key, `tc-f-${idx}`)"
+              @pointerup.prevent="handlePointerUp(key, `tc-f-${idx}`)"
+              @pointercancel="handlePointerUp(key, `tc-f-${idx}`)"
+              @pointerleave="handlePointerUp(key, `tc-f-${idx}`)"
+            >
+              <span>{{ key.label }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tc800-pronounce-col">
+        <button
+          type="button"
+          class="tc800-key tc800-orange-pill"
+          :class="{ pressed: pressedKeys.has('tc-pronounce') }"
+          aria-label="发音"
+          @pointerdown.prevent="handlePointerDown(tc800PronounceKey, 'tc-pronounce')"
+          @pointerup.prevent="handlePointerUp(tc800PronounceKey, 'tc-pronounce')"
+          @pointercancel="handlePointerUp(tc800PronounceKey, 'tc-pronounce')"
+          @pointerleave="handlePointerUp(tc800PronounceKey, 'tc-pronounce')"
+        >
+          <span>发音</span>
+        </button>
+      </div>
+
+      <div class="tc800-speaker-grille right" aria-hidden="true">
+        <span v-for="i in 8" :key="i" class="tc800-speaker-slot"></span>
+      </div>
+    </div>
+
+    <!-- 天蓝色椭圆数字键排（1 ~ 0） -->
+    <div class="tc800-blue-num-row">
+      <button
+        v-for="(key, idx) in tc800NumRow"
+        :key="`tcnum-${idx}`"
+        type="button"
+        class="tc800-key tc800-blue-pill"
+        :class="{ pressed: pressedKeys.has(`tcnum-${idx}`) }"
+        @pointerdown.prevent="handlePointerDown(key, `tcnum-${idx}`)"
+        @pointerup.prevent="handlePointerUp(key, `tcnum-${idx}`)"
+        @pointercancel="handlePointerUp(key, `tcnum-${idx}`)"
+        @pointerleave="handlePointerUp(key, `tcnum-${idx}`)"
+      >
+        <span>{{ key.label }}</span>
+      </button>
+    </div>
+
+    <!-- 主字母区第 1 行：Q ~ P + 帮助（11 键） -->
+    <div class="tc800-alpha-row">
+      <div v-for="(key, idx) in tc800RowQ" :key="`tcq-${idx}`" class="tc800-key-cell">
+        <span class="tc800-sup">{{ key.superscript || '\u00A0' }}</span>
+        <button
+          type="button"
+          class="tc800-key tc800-ivory-key"
+          :class="[...(key.classes || []), { pressed: pressedKeys.has(`tcq-${idx}`) }]"
+          @pointerdown.prevent="handlePointerDown(key, `tcq-${idx}`)"
+          @pointerup.prevent="handlePointerUp(key, `tcq-${idx}`)"
+          @pointercancel="handlePointerUp(key, `tcq-${idx}`)"
+          @pointerleave="handlePointerUp(key, `tcq-${idx}`)"
+        >
+          <span class="tc-main-lbl">{{ key.label }}</span>
+          <span v-if="key.subscript" class="tc-sub-lbl">{{ key.subscript }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 主字母区第 2 行：A ~ L + . + 上翻页（11 键） -->
+    <div class="tc800-alpha-row">
+      <div v-for="(key, idx) in tc800RowA" :key="`tca-${idx}`" class="tc800-key-cell">
+        <span class="tc800-sup">{{ key.superscript || '\u00A0' }}</span>
+        <button
+          type="button"
+          class="tc800-key"
+          :class="[
+            key.classes?.includes('tc-blue-nav') ? 'tc800-blue-nav' : 'tc800-ivory-key',
+            ...(key.classes || []),
+            { pressed: pressedKeys.has(`tca-${idx}`) }
+          ]"
+          :aria-label="key.label"
+          @pointerdown.prevent="handlePointerDown(key, `tca-${idx}`)"
+          @pointerup.prevent="handlePointerUp(key, `tca-${idx}`)"
+          @pointercancel="handlePointerUp(key, `tca-${idx}`)"
+          @pointerleave="handlePointerUp(key, `tca-${idx}`)"
+        >
+          <template v-if="key.icon === 'pgup'">
+            <svg viewBox="0 0 18 18" width="18" height="18" fill="currentColor" aria-hidden="true">
+              <polygon points="9,2.5 15.5,8.5 2.5,8.5" />
+              <polygon points="9,9.5 15.5,15.5 2.5,15.5" />
+            </svg>
+          </template>
+          <template v-else>
+            <span class="tc-main-lbl">{{ key.label }}</span>
+            <span v-if="key.subscript" class="tc-sub-lbl">{{ key.subscript }}</span>
+          </template>
+        </button>
+      </div>
+    </div>
+
+    <!-- 底部两行 + 右下角 RESET / 下翻页 / 十字方向键 -->
+    <div class="tc800-lower-zone">
+      <div class="tc800-lower-left">
+        <!-- 第 3 行：Z ~ M + -（8 键） -->
+        <div class="tc800-row-z">
+          <div v-for="(key, idx) in tc800RowZ" :key="`tcz-${idx}`" class="tc800-key-cell">
+            <span class="tc800-sup">{{ key.superscript || '\u00A0' }}</span>
+            <button
+              type="button"
+              class="tc800-key tc800-ivory-key"
+              :class="[...(key.classes || []), { pressed: pressedKeys.has(`tcz-${idx}`) }]"
+              @pointerdown.prevent="handlePointerDown(key, `tcz-${idx}`)"
+              @pointerup.prevent="handlePointerUp(key, `tcz-${idx}`)"
+              @pointercancel="handlePointerUp(key, `tcz-${idx}`)"
+              @pointerleave="handlePointerUp(key, `tcz-${idx}`)"
+            >
+              <span class="tc-main-lbl">{{ key.label }}</span>
+              <span v-if="key.subscript" class="tc-sub-lbl">{{ key.subscript }}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 第 4 行：橙色功能键排（Shift 符号 输入法 中/英 返回 空格 输入） -->
+        <div class="tc800-row-bottom">
+          <div
+            v-for="(key, idx) in tc800RowBottom"
+            :key="`tcbot-${idx}`"
+            class="tc800-key-cell"
+            :class="{ 'is-enter': key.classes?.includes('tc-enter') }"
+          >
+            <span class="tc800-sup">{{ key.superscript || '\u00A0' }}</span>
+            <button
+              type="button"
+              class="tc800-key tc800-orange-key"
+              :class="[...(key.classes || []), { pressed: pressedKeys.has(`tcbot-${idx}`) }]"
+              @pointerdown.prevent="handlePointerDown(key, `tcbot-${idx}`)"
+              @pointerup.prevent="handlePointerUp(key, `tcbot-${idx}`)"
+              @pointercancel="handlePointerUp(key, `tcbot-${idx}`)"
+              @pointerleave="handlePointerUp(key, `tcbot-${idx}`)"
+            >
+              <span class="tc-main-lbl">{{ key.label }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右下角：RESET 孔 + 蓝色下翻页 + 蓝色四向菱形方向键 -->
+      <div class="tc800-nav-cluster">
+        <div class="tc800-nav-top-strip">
+          <div class="tc800-reset-pin" aria-hidden="true">
+            <span class="tc800-reset-dot"></span>
+            <span class="tc800-reset-text">RESET</span>
+          </div>
+          <button
+            type="button"
+            class="tc800-key tc800-blue-nav tc800-pgdn-btn"
+            :class="{ pressed: pressedKeys.has('tc-pgdn') }"
+            aria-label="下翻页"
+            @pointerdown.prevent="handlePointerDown(tc800PgDnKey, 'tc-pgdn')"
+            @pointerup.prevent="handlePointerUp(tc800PgDnKey, 'tc-pgdn')"
+            @pointercancel="handlePointerUp(tc800PgDnKey, 'tc-pgdn')"
+            @pointerleave="handlePointerUp(tc800PgDnKey, 'tc-pgdn')"
+          >
+            <svg viewBox="0 0 18 18" width="18" height="18" fill="currentColor" aria-hidden="true">
+              <polygon points="2.5,2.5 15.5,2.5 9,8.5" />
+              <polygon points="2.5,9.5 15.5,9.5 9,15.5" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="tc800-dpad">
+          <button
+            type="button"
+            class="tc800-key tc800-blue-nav dpad-btn dpad-up"
+            :class="{ pressed: pressedKeys.has('tc-up') }"
+            aria-label="上"
+            @pointerdown.prevent="handlePointerDown(tc800DirKeys.up, 'tc-up')"
+            @pointerup.prevent="handlePointerUp(tc800DirKeys.up, 'tc-up')"
+            @pointercancel="handlePointerUp(tc800DirKeys.up, 'tc-up')"
+            @pointerleave="handlePointerUp(tc800DirKeys.up, 'tc-up')"
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <polygon points="8,3 14,13 2,13" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="tc800-key tc800-blue-nav dpad-btn dpad-left"
+            :class="{ pressed: pressedKeys.has('tc-left') }"
+            aria-label="左"
+            @pointerdown.prevent="handlePointerDown(tc800DirKeys.left, 'tc-left')"
+            @pointerup.prevent="handlePointerUp(tc800DirKeys.left, 'tc-left')"
+            @pointercancel="handlePointerUp(tc800DirKeys.left, 'tc-left')"
+            @pointerleave="handlePointerUp(tc800DirKeys.left, 'tc-left')"
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <polygon points="3,8 13,2 13,14" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="tc800-key tc800-blue-nav dpad-btn dpad-right"
+            :class="{ pressed: pressedKeys.has('tc-right') }"
+            aria-label="右"
+            @pointerdown.prevent="handlePointerDown(tc800DirKeys.right, 'tc-right')"
+            @pointerup.prevent="handlePointerUp(tc800DirKeys.right, 'tc-right')"
+            @pointercancel="handlePointerUp(tc800DirKeys.right, 'tc-right')"
+            @pointerleave="handlePointerUp(tc800DirKeys.right, 'tc-right')"
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <polygon points="13,8 3,2 3,14" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="tc800-key tc800-blue-nav dpad-btn dpad-down"
+            :class="{ pressed: pressedKeys.has('tc-down') }"
+            aria-label="下"
+            @pointerdown.prevent="handlePointerDown(tc800DirKeys.down, 'tc-down')"
+            @pointerup.prevent="handlePointerUp(tc800DirKeys.down, 'tc-down')"
+            @pointercancel="handlePointerUp(tc800DirKeys.down, 'tc-down')"
+            @pointerleave="handlePointerUp(tc800DirKeys.down, 'tc-down')"
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <polygon points="2,3 14,3 8,13" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 下机身主键盘区（NC2000 / NC1020 / NC3000 经典布局） -->
+  <div v-else class="virtual-keyboard">
+    <!-- 顶排功能小键（发音/报时 + RESET孔 + 英汉~网络） -->
     <div class="keyboard-row fun-row">
       <div
-        v-for="(key, colIndex) in activeFunRow"
+        v-for="(key, colIndex) in funRow"
         :key="`fun-${colIndex}`"
         class="key-cell fun-cell"
       >
@@ -79,31 +374,8 @@
       </div>
     </div>
 
-    <!-- TC800 独立数字键排（1~0） -->
-    <div v-if="isTc800" class="keyboard-row tc800-num-row">
-      <div
-        v-for="(key, colIndex) in tc800NumRow"
-        :key="`tcnum-${colIndex}`"
-        class="key-cell"
-      >
-        <div class="key-well fun-well">
-          <button
-            type="button"
-            class="virtual-key tc800-digit-key"
-            :class="{ pressed: pressedKeys.has(`tcnum-${colIndex}`) }"
-            @pointerdown.prevent="handlePointerDown(key, `tcnum-${colIndex}`)"
-            @pointerup.prevent="handlePointerUp(key, `tcnum-${colIndex}`)"
-            @pointercancel="handlePointerUp(key, `tcnum-${colIndex}`)"
-            @pointerleave="handlePointerUp(key, `tcnum-${colIndex}`)"
-          >
-            <span class="key-label">{{ key.label }}</span>
-          </button>
-        </div>
-      </div>
-    </div>
-
     <!-- 主字母、数字与导航键区（4 行） -->
-    <div v-for="(row, rowIndex) in activeMainRows" :key="rowIndex" class="keyboard-row main-row">
+    <div v-for="(row, rowIndex) in mainRows" :key="rowIndex" class="keyboard-row main-row">
       <div
         v-for="(key, colIndex) in row"
         :key="`${rowIndex}-${colIndex}`"
@@ -261,8 +533,9 @@ const SDLKeycodes: Record<string, number> = {
   SDLK_DOWN: 0x40000051,
   SDLK_LEFT: 0x40000050,
   SDLK_RIGHT: 0x4000004F,
-  SDLK_LSHIFT: 0x00000100,
-  SDLK_RSHIFT: 0x00000101,
+  SDLK_CAPSLOCK: 0x40000039,
+  SDLK_LSHIFT: 0x400000E1,
+  SDLK_RSHIFT: 0x400000E5,
 };
 
 // 上翻盖下沿按键
@@ -346,21 +619,29 @@ const mainRows: KeyData[][] = [
   ],
 ];
 
-// TC800 顶排快捷键（严格对应 TC800 col 0 快捷键与 `-` 独立键）
-const tc800FunRow: KeyData[] = [
-  { label: '发音', subscript: '', superscript: '', sdlKeys: ['SDLK_SEMICOLON'], classes: ['fun-key', 'fun-sky'] },
-  { label: '报时', subscript: '', superscript: '', sdlKeys: ['SDLK_QUOTE'], classes: ['fun-key', 'fun-sky'] },
-  emptyKey,
-  { label: '英汉', subscript: '', superscript: '辞典', sdlKeys: ['SDLK_F5'], classes: ['fun-key', 'fun-sage'] },
-  { label: '剑桥', subscript: '', superscript: '英英', sdlKeys: ['SDLK_F6'], classes: ['fun-key', 'fun-sage'] },
-  { label: '新华', subscript: '', superscript: '词典', sdlKeys: ['SDLK_F7'], classes: ['fun-key', 'fun-sage'] },
-  { label: '词库', subscript: '', superscript: '目录', sdlKeys: ['SDLK_F8'], classes: ['fun-key', 'fun-sage'] },
-  { label: '时间', subscript: '', superscript: '闹钟', sdlKeys: ['SDLK_F10'], classes: ['fun-key', 'fun-sage'] },
-  { label: '网络', subscript: '', superscript: '程序', sdlKeys: ['SDLK_F11'], classes: ['fun-key', 'fun-sage'] },
-  { label: '-', subscript: '', superscript: '减号', sdlKeys: ['SDLK_MINUS'], classes: ['fun-key', 'fun-sky'] },
+// ==================== TC800 实体键盘完整定义（严格 1:1 还原实机布局） ====================
+const tc800PowerKey: KeyData = { label: '开/关', subscript: '', superscript: '', sdlKeys: ['SDLK_F12'] };
+const tc800PronounceKey: KeyData = { label: '发音', subscript: '', superscript: '', sdlKeys: ['SDLK_SEMICOLON'] };
+
+const tc800LeftStackKeys: KeyData[] = [
+  { label: '网络', subscript: '', superscript: '', sdlKeys: ['SDLK_F11'] },
+  { label: '目录', subscript: '', superscript: '', sdlKeys: ['SDLK_F8'] },
 ];
 
-// TC800 独立数字键排（与字母键矩阵相互独立，避免双键鬼影）
+const tc800DarkFuncKeys: KeyData[] = [
+  { label: '英汉', subscript: '', superscript: '汉英', sdlKeys: ['SDLK_F5'] },
+  { label: '剑桥', subscript: '', superscript: '学习', sdlKeys: ['SDLK_F6'] },
+  { label: '新华', subscript: '', superscript: '词库', sdlKeys: ['SDLK_F7'] },
+  { label: '时间', subscript: '', superscript: '娱乐', sdlKeys: ['SDLK_F10'] },
+];
+
+const tc800FKeys: KeyData[] = [
+  { label: 'F1', subscript: '', superscript: '插入', sdlKeys: ['SDLK_F1'] },
+  { label: 'F2', subscript: '', superscript: '删除', sdlKeys: ['SDLK_F2'] },
+  { label: 'F3', subscript: '', superscript: '查找', sdlKeys: ['SDLK_F3'] },
+  { label: 'F4', subscript: '', superscript: '修改', sdlKeys: ['SDLK_F4'] },
+];
+
 const tc800NumRow: KeyData[] = [
   { label: '1', subscript: '', superscript: '', sdlKeys: ['SDLK_1'] },
   { label: '2', subscript: '', superscript: '', sdlKeys: ['SDLK_2'] },
@@ -374,60 +655,62 @@ const tc800NumRow: KeyData[] = [
   { label: '0', subscript: '', superscript: '', sdlKeys: ['SDLK_0'] },
 ];
 
-// TC800 主键盘 4 行（字母与数字严格解耦，符号=SDLK_EQUALS，空格=SDLK_SPACE）
-const tc800MainRows: KeyData[][] = [
-  [
-    { label: 'Q', subscript: '', superscript: '', sdlKeys: ['SDLK_q'] },
-    { label: 'W', subscript: '', superscript: '', sdlKeys: ['SDLK_w'] },
-    { label: 'E', subscript: '', superscript: '', sdlKeys: ['SDLK_e'] },
-    { label: 'R', subscript: '', superscript: '', sdlKeys: ['SDLK_r'] },
-    { label: 'T', subscript: '', superscript: '', sdlKeys: ['SDLK_t'] },
-    { label: 'Y', subscript: '', superscript: '', sdlKeys: ['SDLK_y'] },
-    { label: 'U', subscript: '', superscript: '', sdlKeys: ['SDLK_u'] },
-    { label: 'I', subscript: '', superscript: '', sdlKeys: ['SDLK_i'] },
-    { label: 'O', subscript: '', superscript: '', sdlKeys: ['SDLK_o'] },
-    { label: 'P', subscript: '', superscript: '', sdlKeys: ['SDLK_p'] },
-  ],
-  [
-    { label: 'A', subscript: '', superscript: '', sdlKeys: ['SDLK_a'] },
-    { label: 'S', subscript: '', superscript: '', sdlKeys: ['SDLK_s'] },
-    { label: 'D', subscript: '', superscript: '', sdlKeys: ['SDLK_d'] },
-    { label: 'F', subscript: '', superscript: '', sdlKeys: ['SDLK_f'] },
-    { label: 'G', subscript: '', superscript: '', sdlKeys: ['SDLK_g'] },
-    { label: 'H', subscript: '', superscript: '', sdlKeys: ['SDLK_h'] },
-    { label: 'J', subscript: '', superscript: '', sdlKeys: ['SDLK_j'] },
-    { label: 'K', subscript: '', superscript: '', sdlKeys: ['SDLK_k'] },
-    { label: 'L', subscript: '', superscript: '', sdlKeys: ['SDLK_l'] },
-    { label: '输入', subscript: '', superscript: '', sdlKeys: ['SDLK_RETURN'], classes: ['enter-key'] },
-  ],
-  [
-    { label: 'Z', subscript: '', superscript: '', sdlKeys: ['SDLK_z'] },
-    { label: 'X', subscript: '', superscript: '', sdlKeys: ['SDLK_x'] },
-    { label: 'C', subscript: '', superscript: '', sdlKeys: ['SDLK_c'] },
-    { label: 'V', subscript: '', superscript: '', sdlKeys: ['SDLK_v'] },
-    { label: 'B', subscript: '', superscript: '', sdlKeys: ['SDLK_b'] },
-    { label: 'N', subscript: '', superscript: '', sdlKeys: ['SDLK_n'] },
-    { label: 'M', subscript: '', superscript: '', sdlKeys: ['SDLK_m'] },
-    { label: '上翻页', subscript: '', superscript: '', sdlKeys: ['SDLK_COMMA'], classes: ['nav-key'], icon: 'pgup' },
-    { label: '上', subscript: '', superscript: '', sdlKeys: ['SDLK_UP'], classes: ['nav-key'], icon: 'up' },
-    { label: '下翻页', subscript: '', superscript: '', sdlKeys: ['SDLK_SLASH'], classes: ['nav-key'], icon: 'pgdn' },
-  ],
-  [
-    { label: '求助', subscript: '', superscript: '', sdlKeys: ['SDLK_LEFTBRACKET'], classes: ['help-key'] },
-    { label: '中英数', subscript: '', superscript: 'SHIFT', sdlKeys: ['SDLK_RIGHTBRACKET'], classes: ['mod-key'] },
-    { label: '输入法', subscript: '', superscript: 'CAPS', sdlKeys: ['SDLK_BACKSLASH'], classes: ['mod-key'] },
-    { label: '跳出', subscript: '', superscript: '', sdlKeys: ['SDLK_ESCAPE'], classes: ['esc-key'] },
-    { label: '符号', subscript: '', superscript: '', sdlKeys: ['SDLK_EQUALS'], classes: ['mod-key'] },
-    { label: '.', subscript: '', superscript: '', sdlKeys: ['SDLK_PERIOD'], classes: ['mod-key'] },
-    { label: '空格', subscript: '', superscript: '', sdlKeys: ['SDLK_SPACE'], classes: ['mod-key'] },
-    { label: '左', subscript: '', superscript: '', sdlKeys: ['SDLK_LEFT'], classes: ['nav-key'], icon: 'left' },
-    { label: '下', subscript: '', superscript: '', sdlKeys: ['SDLK_DOWN'], classes: ['nav-key'], icon: 'down' },
-    { label: '右', subscript: '', superscript: '', sdlKeys: ['SDLK_RIGHT'], classes: ['nav-key'], icon: 'right' },
-  ],
+const tc800RowQ: KeyData[] = [
+  { label: 'Q', subscript: 'sin', superscript: 'sin⁻¹', sdlKeys: ['SDLK_q'] },
+  { label: 'W', subscript: 'cos', superscript: 'cos⁻¹', sdlKeys: ['SDLK_w'] },
+  { label: 'E', subscript: 'tan', superscript: 'tan⁻¹', sdlKeys: ['SDLK_e'] },
+  { label: 'R', subscript: '1/x', superscript: 'hyp', sdlKeys: ['SDLK_r'] },
+  { label: 'T', subscript: '+', superscript: '', sdlKeys: ['SDLK_t'] },
+  { label: 'Y', subscript: '-', superscript: '', sdlKeys: ['SDLK_y'] },
+  { label: 'U', subscript: '×', superscript: '', sdlKeys: ['SDLK_u'] },
+  { label: 'I', subscript: '÷', superscript: '', sdlKeys: ['SDLK_i'] },
+  { label: 'O', subscript: '±', superscript: '', sdlKeys: ['SDLK_o'] },
+  { label: 'P', subscript: '%', superscript: '', sdlKeys: ['SDLK_p'] },
+  { label: '帮助', subscript: '', superscript: '', sdlKeys: ['SDLK_LEFTBRACKET'], classes: ['tc-help'] },
 ];
 
-const activeFunRow = computed(() => (isTc800.value ? tc800FunRow : funRow));
-const activeMainRows = computed(() => (isTc800.value ? tc800MainRows : mainRows));
+const tc800RowA: KeyData[] = [
+  { label: 'A', subscript: 'log', superscript: '10ˣ', sdlKeys: ['SDLK_a'] },
+  { label: 'S', subscript: 'ln', superscript: 'eˣ', sdlKeys: ['SDLK_s'] },
+  { label: 'D', subscript: 'xʸ', superscript: 'ʸ√x', sdlKeys: ['SDLK_d'] },
+  { label: 'F', subscript: '√', superscript: 'x²', sdlKeys: ['SDLK_f'] },
+  { label: 'G', subscript: 'M+', superscript: '', sdlKeys: ['SDLK_g'] },
+  { label: 'H', subscript: 'M-', superscript: '', sdlKeys: ['SDLK_h'] },
+  { label: 'J', subscript: 'MR', superscript: '', sdlKeys: ['SDLK_j'] },
+  { label: 'K', subscript: 'MC', superscript: '?', sdlKeys: ['SDLK_k'] },
+  { label: 'L', subscript: '', superscript: '*', sdlKeys: ['SDLK_l'] },
+  { label: '•', subscript: '', superscript: '', sdlKeys: ['SDLK_PERIOD'], classes: ['tc-dot'] },
+  { label: '上翻页', subscript: '', superscript: '', sdlKeys: ['SDLK_COMMA'], classes: ['tc-blue-nav'], icon: 'pgup' },
+];
+
+const tc800RowZ: KeyData[] = [
+  { label: 'Z', subscript: '(', superscript: ')', sdlKeys: ['SDLK_z'] },
+  { label: 'X', subscript: 'π', superscript: 'x!', sdlKeys: ['SDLK_x'] },
+  { label: 'C', subscript: 'exp', superscript: '角度', sdlKeys: ['SDLK_c'] },
+  { label: 'V', subscript: '', superscript: '', sdlKeys: ['SDLK_v'] },
+  { label: 'B', subscript: '', superscript: '', sdlKeys: ['SDLK_b'] },
+  { label: 'N', subscript: 'AC', superscript: '', sdlKeys: ['SDLK_n'] },
+  { label: 'M', subscript: 'C', superscript: '', sdlKeys: ['SDLK_m'] },
+  { label: '—', subscript: '', superscript: '', sdlKeys: ['SDLK_MINUS'], classes: ['tc-minus'] },
+];
+
+const tc800RowBottom: KeyData[] = [
+  { label: 'Shift', subscript: '', superscript: 'Caps', sdlKeys: ['SDLK_LSHIFT'] },
+  { label: '符号', subscript: '', superscript: '续查', sdlKeys: ['SDLK_EQUALS'] },
+  { label: '输入法', subscript: '', superscript: '反查', sdlKeys: ['SDLK_BACKSLASH'] },
+  { label: '中/英', subscript: '', superscript: '', sdlKeys: ['SDLK_RIGHTBRACKET'] },
+  { label: '返回', subscript: '', superscript: '', sdlKeys: ['SDLK_ESCAPE'] },
+  { label: '空格', subscript: '', superscript: '', sdlKeys: ['SDLK_SPACE'] },
+  { label: '输入', subscript: '', superscript: '=', sdlKeys: ['SDLK_RETURN'], classes: ['tc-enter'] },
+];
+
+const tc800PgDnKey: KeyData = { label: '下翻页', subscript: '', superscript: '', sdlKeys: ['SDLK_SLASH'], icon: 'pgdn' };
+const tc800DirKeys = {
+  up: { label: '上', subscript: '', superscript: '', sdlKeys: ['SDLK_UP'] } as KeyData,
+  down: { label: '下', subscript: '', superscript: '', sdlKeys: ['SDLK_DOWN'] } as KeyData,
+  left: { label: '左', subscript: '', superscript: '', sdlKeys: ['SDLK_LEFT'] } as KeyData,
+  right: { label: '右', subscript: '', superscript: '', sdlKeys: ['SDLK_RIGHT'] } as KeyData,
+};
 
 function handlePointerDown(key: KeyData, keyId: string) {
   if (pressedKeys.has(keyId)) return;
@@ -963,48 +1246,436 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
     align-self: flex-end;
     margin-bottom: 4px;
   }
+}
 
-  &.is-tc800 {
-    gap: 7px;
-    padding: 10px 14px 12px;
+/* ==================== TC800 实体银灰金属下机身与彩色立体按键 ==================== */
+.tc800-deck-kb {
+  gap: 8px;
+  padding: 12px 20px 10px;
+}
 
-    .fun-row {
-      margin-bottom: 2px;
-    }
+.tc800-top-band {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 2px 6px 8px;
+}
 
-    .main-row .deck-sup {
-      height: 10px;
-      font-size: 11px;
-    }
+/* 左右对称双排斜切条形扬声器格栅 */
+.tc800-speaker-grille {
+  display: grid;
+  grid-template-columns: repeat(4, 7px);
+  grid-template-rows: repeat(2, 24px);
+  gap: 7px 9px;
+  padding: 4px 6px;
+  flex-shrink: 0;
 
-    .main-row .virtual-key {
-      height: 44px;
-    }
+  &.left {
+    transform: skewX(-10deg);
+  }
 
-    .tc800-num-row {
-      margin-bottom: 2px;
-    }
+  &.right {
+    transform: skewX(10deg);
+  }
+}
 
-    .tc800-digit-key {
-      --cap-top: #8b8cd9;
-      --cap-mid: #6d6ec4;
-      --cap-bot: #595aad;
-      --cap-border: #4a4b96;
-      --cap-skirt: #40418a;
-      --cap-shadow: rgba(18, 20, 56, 0.45);
-      --cap-highlight: rgba(255, 255, 255, 0.36);
-      height: 31px;
-      border-radius: 9px;
-      color: #ffffff;
-      font-size: 17px;
-      padding: 1px 6px 4px;
+.tc800-speaker-slot {
+  width: 7px;
+  height: 24px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #101318 0%, #242933 65%, #373d49 100%);
+  box-shadow:
+    inset 0 2px 3px rgba(0, 0, 0, 0.85),
+    0 1px 0 rgba(255, 255, 255, 0.45);
+}
 
-      &:active,
-      &.pressed {
-        padding-top: 3px;
-        padding-bottom: 2px;
-      }
-    }
+.tc800-power-col,
+.tc800-pronounce-col {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.tc800-net-col {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  width: 76px;
+  flex-shrink: 0;
+}
+
+.tc800-center-pills {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 470px;
+}
+
+.tc800-pill-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.tc800-pill-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.tc800-sup {
+  font-size: 12px;
+  font-weight: 700;
+  color: #2c313a;
+  line-height: 1.1;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+
+  &.dark-sup {
+    color: #232730;
+  }
+}
+
+/* TC800 通用立体键帽基类 */
+.tc800-key {
+  border: 1px solid #59606c;
+  cursor: pointer;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-family: var(--font-sans);
+  font-weight: 700;
+  transition: transform 0.06s ease, filter 0.08s ease, box-shadow 0.06s ease;
+  box-shadow:
+    0 2px 3px rgba(18, 22, 30, 0.46),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.22),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.62);
+
+  &:hover {
+    filter: brightness(1.04);
+  }
+
+  &:active,
+  &.pressed {
+    transform: translateY(1.5px);
+    box-shadow:
+      0 0.5px 1px rgba(18, 22, 30, 0.42),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.2),
+      inset 0 1.5px 2px rgba(0, 0, 0, 0.18);
+  }
+}
+
+/* 粉红 开/关 键 */
+.tc800-pink-key {
+  width: 78px;
+  height: 36px;
+  border-radius: 12px;
+  border-color: #9e4f82;
+  background: linear-gradient(180deg, #f3a5d2 0%, #e17fb8 54%, #cb65a2 100%);
+  color: #361228;
+  font-size: 16px;
+  letter-spacing: 0.03em;
+}
+
+/* 橙色 发音 椭圆键 */
+.tc800-orange-pill {
+  width: 82px;
+  height: 36px;
+  border-radius: 14px;
+  border-color: #a8490b;
+  background: linear-gradient(180deg, #ff9d44 0%, #f07b1e 55%, #d6610c 100%);
+  color: #fffaf4;
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  text-shadow: 0 1px 1px rgba(112, 42, 4, 0.45);
+}
+
+/* 银白珍珠椭圆键（网络/目录/F1-F4） */
+.tc800-pearl-pill {
+  width: 100%;
+  height: 29px;
+  border-radius: 14px;
+  border-color: #7c828d;
+  background: linear-gradient(180deg, #f7f8fa 0%, #e1e5eb 55%, #cbd0d9 100%);
+  color: #20252f;
+  font-size: 14px;
+}
+
+/* 深炭灰金属椭圆键（英汉/剑桥/新华/时间） */
+.tc800-dark-pill {
+  width: 100%;
+  height: 29px;
+  border-radius: 14px;
+  border-color: #2d323b;
+  background: linear-gradient(180deg, #68707d 0%, #4b525e 52%, #363c46 100%);
+  color: #f3f5f8;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  box-shadow:
+    0 2px 3px rgba(14, 18, 24, 0.55),
+    inset 0 -3px 0 rgba(10, 12, 16, 0.45),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.34);
+}
+
+/* 天蓝色椭圆数字键排（1 ~ 0） */
+.tc800-blue-num-row {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 14px;
+  padding: 0 26px 4px;
+}
+
+.tc800-blue-pill {
+  width: 100%;
+  height: 30px;
+  border-radius: 999px;
+  border-color: #3f71b2;
+  background: linear-gradient(180deg, #8cc0f8 0%, #64a1eb 54%, #4c89d9 100%);
+  color: #ffffff;
+  font-size: 16px;
+  text-shadow: 0 1px 1px rgba(24, 52, 98, 0.45);
+}
+
+/* 主字母 11 列排（Q~P+帮助、A~L+.+上翻页） */
+.tc800-alpha-row {
+  display: grid;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.tc800-key-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* 半透明奶白/米银水晶键帽（Q~Z 字母与 . / - / 帮助） */
+.tc800-ivory-key {
+  width: 100%;
+  height: 49px;
+  padding: 2px 6px 5px;
+  border-radius: 13px;
+  border-color: #7c807c;
+  background: linear-gradient(180deg, #f3f1e8 0%, #e4e1d4 54%, #d0ccc0 100%);
+  color: #1c2028;
+
+  .tc-main-lbl {
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .tc-sub-lbl {
+    font-size: 12px;
+    font-weight: 700;
+    color: #37404e;
+    align-self: flex-end;
+    margin-bottom: 3px;
+    line-height: 1;
+  }
+
+  &.tc-help .tc-main-lbl {
+    font-size: 16px;
+  }
+
+  &.tc-dot .tc-main-lbl {
+    font-size: 24px;
+  }
+
+  &.tc-minus .tc-main-lbl {
+    font-size: 19px;
+  }
+}
+
+/* 天蓝色导航 / 翻页键 */
+.tc800-blue-nav {
+  width: 100%;
+  height: 49px;
+  border-radius: 14px;
+  border-color: #3b6cae;
+  background: linear-gradient(180deg, #88bdf8 0%, #5e9ce8 54%, #4683d4 100%);
+  color: #152b4f;
+  padding-bottom: 3px;
+}
+
+/* 底部两行 + 右下角四向方向键区 */
+.tc800-lower-zone {
+  display: grid;
+  grid-template-columns: 8fr 3fr;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.tc800-lower-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tc800-row-z {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 10px;
+  align-items: end;
+}
+
+.tc800-row-bottom {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.05fr 1fr 1fr 1fr 1.48fr;
+  gap: 10px;
+  align-items: end;
+}
+
+/* 底部醒目橙色功能键（Shift / 符号 / 输入法 / 中/英 / 返回 / 空格 / 输入） */
+.tc800-orange-key {
+  width: 100%;
+  height: 47px;
+  padding: 2px 6px 5px;
+  border-radius: 14px;
+  border-color: #a8490b;
+  background: linear-gradient(180deg, #ff9d44 0%, #ee7a1d 54%, #d6600a 100%);
+  color: #fffaf4;
+  text-shadow: 0 1px 1px rgba(108, 40, 4, 0.45);
+
+  .tc-main-lbl {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1;
+  }
+
+  &.tc-enter .tc-main-lbl {
+    font-size: 17px;
+    letter-spacing: 0.08em;
+  }
+}
+
+/* 右下角 RESET + 下翻页 + 四向菱形方向键 */
+.tc800-nav-cluster {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding-left: 4px;
+}
+
+.tc800-nav-top-strip {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding-top: 17px;
+}
+
+.tc800-reset-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 12px 10px;
+}
+
+.tc800-reset-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 38% 35%, #555c68 0%, #1c2028 75%);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.85),
+    0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.tc800-reset-text {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #eef1f5;
+  text-shadow: 0 1px 1px rgba(32, 36, 44, 0.55);
+}
+
+.tc800-pgdn-btn {
+  width: 78px;
+  height: 49px;
+}
+
+.tc800-dpad {
+  position: relative;
+  width: 186px;
+  height: 102px;
+  margin: -18px auto 0 10px;
+}
+
+.dpad-btn {
+  position: absolute;
+  padding: 0;
+  border-radius: 12px;
+}
+
+.dpad-up {
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 58px;
+  height: 34px;
+  border-radius: 10px 10px 14px 14px;
+
+  &:active,
+  &.pressed {
+    transform: translateX(-50%) translateY(1.5px);
+  }
+}
+
+.dpad-down {
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 58px;
+  height: 34px;
+  border-radius: 14px 14px 10px 10px;
+
+  &:active,
+  &.pressed {
+    transform: translateX(-50%) translateY(1.5px);
+  }
+}
+
+.dpad-left {
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 46px;
+  border-radius: 12px 14px 14px 12px;
+
+  &:active,
+  &.pressed {
+    transform: translateY(calc(-50% + 1.5px));
+  }
+}
+
+.dpad-right {
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 46px;
+  border-radius: 14px 12px 12px 14px;
+
+  &:active,
+  &.pressed {
+    transform: translateY(calc(-50% + 1.5px));
   }
 }
 </style>

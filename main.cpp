@@ -164,6 +164,9 @@ void main_loop() {
         bool key_down = (event.type == SDL_KEYDOWN);
         if(event.key.keysym.sym==SDLK_LSHIFT || event.key.keysym.sym==SDLK_RSHIFT){
           shift_down=key_down;
+          if(tc800mode && !console_on){
+            handle_key_wayback(event.key.keysym.sym, key_down);
+          }
           continue;
         }
         if(event.key.keysym.sym==SDLK_LCTRL || event.key.keysym.sym==SDLK_RCTRL){

@@ -147,12 +147,14 @@ void tc800_run_slice(uint32_t time_slice_ms) {
   // Drain 48kHz stereo PCM and push mono stream to SDL audio mixer
   static int16_t stereo_buf[4096 * 2];
   static int16_t mono_buf[4096];
-  size_t frames = g_tc800.drain_audio_interleaved(stereo_buf, 4096);
-  if (frames > 0) {
+  while (true) {
+    size_t frames = g_tc800.drain_audio_interleaved(stereo_buf, 4096);
+    if (frames == 0) break;
     for (size_t i = 0; i < frames; ++i) {
       mono_buf[i] = stereo_buf[i * 2];
     }
     sound_push_tc800_samples(mono_buf, static_cast<int>(frames));
+    if (frames < 4096) break;
   }
 }
 

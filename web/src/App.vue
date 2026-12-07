@@ -395,7 +395,17 @@ const wasmInstance = shallowRef<any>(null);
 const currentRomName = computed(() => romConfigs[activeRomKey.value]?.name || romConfigs[currentRom.value]?.name || '未知 ROM');
 const currentRomTag = computed(() => romConfigs[activeRomKey.value]?.tag || activeRomKey.value.toUpperCase().slice(0, 8));
 const activeRomModel = computed(() => parseRomDescriptor(activeRomKey.value).model);
+const isTc800Model = computed(() => activeRomModel.value === 'tc800');
 const isRunning = computed(() => hasBootedMain.value && !loadState.active && !showSpinner.value);
+
+watch(isTc800Model, () => {
+  nextTick(() => {
+    measureDeviceBaseSize();
+    if (isFitMode.value || autoFitEnabled.value) {
+      fitToScreen();
+    }
+  });
+});
 
 const formattedProgressBytes = computed(() => {
   if (loadState.totalBytes <= 0) return '';
@@ -3024,7 +3034,7 @@ onUnmounted(() => {
         }"
       >
         <div class="zoom-sizer" :style="zoomSizerStyle">
-          <div ref="deviceRef" class="wqx-device" :style="zoomTransformStyle">
+          <div ref="deviceRef" class="wqx-device" :class="{ 'is-tc800': isTc800Model }" :style="zoomTransformStyle">
             <div ref="stage3dRef" class="wqx-stage-3d" :class="{ 'is-folded': isFolded, 'is-animating': isAnimatingFold }">
               <div ref="clamshellRef" class="wqx-clamshell">
                 <!-- 3D 翻盖总成：围绕下方转轴中心线在 0deg ~ -180deg 逐帧流畅翻转 -->
@@ -3048,9 +3058,22 @@ onUnmounted(() => {
                     </button>
 
                     <div class="wqx-lid-inner">
-                      <!-- 银灰拉丝内屏框（极窄左右边，严格保持 972x435 画布全宽） -->
-                      <div class="wqx-lens">
-                        <div class="lcd-cavity" :style="{ '--lcd-cavity-bg': activeLcdPreset.cavityBg }">
+                      <!-- 内屏框（NC 系列为哑光银灰拉丝，TC800 为米黄细条纹亚克力边框 + 红色文曲星 + 侧栏丝印 + 1~0 编号 + TC800 铭标） -->
+                      <div class="wqx-lens" :class="{ 'tc800-lens': isTc800Model }">
+                        <div v-if="isTc800Model" class="tc800-bezel-top" aria-hidden="true">
+                          <span class="tc800-brand-cn">文曲星</span>
+                          <span class="tc800-brand-url">www.ggv.com.cn</span>
+                        </div>
+
+                        <div class="tc800-bezel-mid">
+                          <div v-if="isTc800Model" class="tc800-side-labels" aria-hidden="true">
+                            <span>同反义</span>
+                            <span>相关</span>
+                            <span>辨析</span>
+                            <span>例句</span>
+                          </div>
+
+                          <div class="lcd-cavity" :style="{ '--lcd-cavity-bg': activeLcdPreset.cavityBg }">
                           <canvas ref="canvasRef" class="emscripten" oncontextmenu="event.preventDefault()" tabindex="-1"
                             width="972" height="435"></canvas>
 
@@ -3119,14 +3142,24 @@ onUnmounted(() => {
                               </div>
                             </div>
                           </div>
+                          </div>
                         </div>
-                        <div class="screen_num" aria-hidden="true">
+
+                        <div v-if="isTc800Model" class="tc800-bezel-bottom" aria-hidden="true">
+                          <div class="tc800-screen-nums">
+                            <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]" :key="n" class="tc800-num-badge">{{ n }}</span>
+                          </div>
+                          <div class="tc800-logo-mark">
+                            <span class="tc-red">TC</span><span class="tc-silver">800</span>
+                          </div>
+                        </div>
+                        <div v-else class="screen_num" aria-hidden="true">
                           <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9]" :key="n">{{ n }}</span>
                         </div>
                       </div>
 
-                      <!-- 上盖底部银色硬件按键区（ON/OFF 与 F1~F4） -->
-                      <VirtualKeyboard :wasmInstance="wasmInstance" :model="activeRomModel" section="lid" />
+                      <!-- 上盖底部银色硬件按键区（仅 NC 系列；TC800 将开/关与 F1~F4 集成在下机身顶排） -->
+                      <VirtualKeyboard v-if="!isTc800Model" :wasmInstance="wasmInstance" :model="activeRomModel" section="lid" />
                     </div>
 
                     <!-- 合盖翻转时的自然内屏环境遮光层 -->
@@ -3167,9 +3200,9 @@ onUnmounted(() => {
                   </span>
                 </div>
 
-                <!-- 下机身：珍珠白外壳 + 顶部扬声器拉丝银板 + 舒展键盘区 + 底部卡扣槽 -->
+                <!-- 下机身：珍珠白外壳（TC800 为金属银灰外壳） + 键盘区 + 底部卡扣槽 -->
                 <div class="wqx-deck">
-                  <div class="deck-speaker-panel" aria-hidden="true">
+                  <div v-if="!isTc800Model" class="deck-speaker-panel" aria-hidden="true">
                     <div class="speaker-matrix">
                       <span v-for="dot in 108" :key="dot" class="speaker-hole"></span>
                     </div>
@@ -5313,6 +5346,230 @@ canvas.emscripten {
   box-shadow:
     inset 0 2px 3px rgba(0, 0, 0, 0.72),
     inset 0 -1px 0 rgba(255, 255, 255, 0.18);
+}
+
+/* ==================== TC800 实机银灰机身 + 米黄条纹屏框外观 ==================== */
+.wqx-device.is-tc800 {
+  /* 972px 画布 + 24px 玻璃留白 + 54px 左侧丝印栏 + 38px 屏框/银边 = 1088px */
+  width: 1088px;
+
+  .wqx-lid {
+    background: linear-gradient(180deg, #dde1e7 0%, #c6cbd3 50%, #afb5bf 100%);
+    border-color: #7d8490;
+    border-radius: 22px 22px 6px 6px;
+    padding: 8px 8px 6px;
+  }
+
+  .wqx-lid-edge-left,
+  .wqx-lid-edge-right {
+    background: linear-gradient(180deg, #adb3bd 0%, #d9dde4 48%, #8f96a1 100%);
+  }
+
+  .lid-latch {
+    width: 72px;
+    height: 15px;
+    background: linear-gradient(180deg, #aeb4be 0%, #d4d8df 48%, #9aa0aa 100%);
+    border-color: #757c87;
+  }
+
+  .wqx-lid-inner {
+    border-radius: 14px 14px 4px 4px;
+    border: 1px solid #9fa5af;
+    background: #e9e3bd;
+  }
+
+  .tc800-lens {
+    padding: 10px 18px 10px 12px;
+    border-bottom: none;
+    background:
+      repeating-linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0.24) 0px,
+        rgba(255, 255, 255, 0.24) 4px,
+        rgba(202, 188, 128, 0.18) 4px,
+        rgba(202, 188, 128, 0.18) 8px
+      ),
+      linear-gradient(180deg, #f3eec9 0%, #ebe3b6 54%, #e5dca9 100%);
+    box-shadow:
+      inset 0 2px 3px rgba(255, 255, 255, 0.72),
+      inset 0 -2px 4px rgba(132, 122, 82, 0.2);
+  }
+
+  .tc800-bezel-top {
+    display: flex;
+    align-items: baseline;
+    gap: 18px;
+    padding: 2px 0 8px 64px;
+  }
+
+  .tc800-brand-cn {
+    font-family:
+      'Xingkai SC',
+      'STXingkai',
+      'Kaiti SC',
+      'STKaiti',
+      'KaiTi',
+      serif;
+    font-size: 32px;
+    font-weight: 800;
+    font-style: italic;
+    color: #cc3a25;
+    letter-spacing: 0.06em;
+    line-height: 1;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+  }
+
+  .tc800-brand-url {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #363c46;
+  }
+
+  .tc800-bezel-mid {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .tc800-side-labels {
+    width: 44px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 20px;
+    padding-top: 78px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #464b54;
+    letter-spacing: 0.04em;
+    text-align: center;
+    line-height: 1.15;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+  }
+
+  .lcd-cavity {
+    flex: 1;
+    border: 4px solid #dce0e6;
+    border-radius: 6px;
+    box-shadow:
+      0 0 0 1px #9da4af,
+      0 2px 5px rgba(42, 46, 54, 0.22),
+      inset 0 2px 4px rgba(24, 30, 26, 0.18);
+  }
+
+  .tc800-bezel-bottom {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 110px 4px 52px;
+  }
+
+  .tc800-screen-nums {
+    width: 100%;
+    max-width: 780px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .tc800-num-badge {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: linear-gradient(180deg, #5d626c 0%, #3a3f48 100%);
+    color: #f3f5f8;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.28),
+      0 1px 1px rgba(255, 255, 255, 0.5);
+  }
+
+  .tc800-logo-mark {
+    position: absolute;
+    right: 6px;
+    bottom: 2px;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 2px;
+    font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+    font-style: italic;
+    font-weight: 800;
+    line-height: 1;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+
+    .tc-red {
+      font-size: 24px;
+      color: #c83724;
+      letter-spacing: -0.04em;
+    }
+
+    .tc-silver {
+      font-size: 20px;
+      color: #6b717c;
+      letter-spacing: 0.02em;
+    }
+  }
+
+  /* 银灰金属圆柱翻盖转轴 */
+  .hinge-spine-plate {
+    background: linear-gradient(180deg, #989fa9 0%, #d3d7de 44%, #e5e8ee 66%, #aeb4be 100%);
+    border-color: #8b929d;
+  }
+
+  .hinge-cap {
+    background: linear-gradient(180deg, #b8bec7 0%, #eceff4 36%, #ffffff 52%, #cfd4dc 80%, #9ca2ac 100%);
+    border-color: #8f96a1;
+  }
+
+  .hinge-knuckle {
+    background: linear-gradient(180deg, #8b919c 0%, #cdd2da 28%, #f1f3f7 50%, #b4bac4 76%, #7d838e 100%);
+    border-color: #7c828d;
+  }
+
+  .hinge-bridge {
+    height: 22px;
+    margin: 0 8px;
+    border-radius: 10px;
+    background: linear-gradient(180deg, #8f95a0 0%, #d5d9e0 30%, #f1f3f7 52%, #b6bcc6 78%, #838994 100%);
+    border: 1px solid #828894;
+  }
+
+  /* 金属银灰阳极氧化下机身 */
+  .wqx-deck {
+    background: linear-gradient(180deg, #c2c7cf 0%, #b4bac3 48%, #a5acb6 88%, #969da8 100%);
+    border-color: #7b828e;
+    border-radius: 8px 8px 28px 28px;
+    padding: 8px 8px 0;
+    box-shadow:
+      inset 0 2px 2px rgba(255, 255, 255, 0.72),
+      inset 0 -6px 12px rgba(24, 28, 36, 0.24),
+      0 22px 42px rgba(24, 28, 38, 0.24),
+      0 6px 14px rgba(24, 28, 38, 0.14);
+  }
+
+  .deck-bottom-chin {
+    height: 30px;
+    margin: 2px -8px 0;
+    background: linear-gradient(180deg, rgba(164, 170, 180, 0) 0%, rgba(140, 146, 156, 0.78) 70%, #878e99 100%);
+    border-top-color: rgba(255, 255, 255, 0.35);
+    border-radius: 0 0 26px 26px;
+  }
+
+  .deck-latch-slot {
+    width: 72px;
+    height: 14px;
+    background: linear-gradient(180deg, #8b919c 0%, #bcc2ca 50%, #dde1e7 100%);
+    border-color: #767d88;
+  }
 }
 
 /* ==================== 平板与移动端细节适配 ==================== */
