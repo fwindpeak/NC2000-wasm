@@ -93,7 +93,7 @@ void LoadNC2k(){
 	if(pc1000mode||nc1020mode) {
 		init_rom();
 	}
-	if(nc2000mode||nc3000mode) {
+	if(nc2000mode||nc3000mode||tc1000mode) {
 		read_nand0_file();
 		read_nand_file();
 	}
@@ -109,6 +109,9 @@ void LoadNC2k(){
 		load_state();
 		if(nc2000mode||nc3000mode){
 			if(enable_auto_time_sync) sync_time_2000();
+		}
+		if(tc1000mode){
+			if(enable_auto_time_sync) sync_time_tc1000();
 		}
 		if(nc1020mode){
 			if(enable_auto_time_sync) sync_time_1020();

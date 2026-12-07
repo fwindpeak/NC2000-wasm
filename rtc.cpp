@@ -79,6 +79,19 @@ void sync_time_2000(){
 		rtc_reg[0]=local_time->tm_sec;
 }
 
+void sync_time_tc1000(){
+	printf("sync_time_tc1000() called\n");
+	time_t current_time = time(NULL);
+	struct tm *local_time = localtime(&current_time);
+	int adjusted_year = get_adjusted_year(local_time->tm_year + 1900);
+	Store(0x3fb, adjusted_year + 0x7a - 2003);
+	Store(0x3fc, local_time->tm_mon);
+	Store(0x3fd, local_time->tm_mday - 1);
+	rtc_reg[2] = (rtc_reg[2] & 0xc0) | (local_time->tm_hour & 0x1f);
+	rtc_reg[1] = local_time->tm_min;
+	rtc_reg[0] = local_time->tm_sec;
+}
+
 void sync_time_1020(){
 	if(nc1020tw_mode) return;
 	printf("sync_time() called\n");
@@ -115,6 +128,12 @@ void sync_time_if_factory_value(){
 			time_adjusted=1;
 			sync_time_2000();
 		}	
+	}
+	if(tc1000mode){
+		if(!time_adjusted && (Peek16(0x3fb)==0x7a || Peek16(0x3fb)==0x7b || Peek16(0x3fb)==0x7c) && rtc_reg[0]==1){
+			time_adjusted=1;
+			sync_time_tc1000();
+		}
 	}
 	if(nc1020mode){
 		if(!nc1020tw_mode){

@@ -366,14 +366,14 @@ static int nc3000_remap(int y){
 
 void MyLCDView::setPixel(int x, int y, unsigned char value)
 {
-    if(nc3000mode && enable_lcd_debug){//log unknow lcd changes
+    if((nc3000mode||tc1000mode) && enable_lcd_debug){//log unknow lcd changes
         if(fPixel[y * 160 + x] != value && nc3000_remap(y) == -1){
             printf("Pixel value at %d changed from %d to %d\n", y, fPixel[y * 160 + x], value);
         }
     }
 
     fPixel[y * 160 + x] = value;
-    if(nc3000mode){
+    if(nc3000mode||tc1000mode){
         int remapped_y = nc3000_remap(y);
         if(remapped_y != -1){
             fPixelNC3000[remapped_y] = value;
@@ -403,7 +403,7 @@ void MyLCDView::paint(SDL_Renderer* render, bool lcdon, bool draw_stripe)
 
     for (int y = 79; y >= 0; y--) {
         unsigned char pixel = fPixel[160 * y];
-        if(nc3000mode) pixel = fPixelNC3000[y];
+        if(nc3000mode||tc1000mode) pixel = fPixelNC3000[y];
 
         int alpha =0;
         if(pixel==3) {

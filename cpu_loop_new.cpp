@@ -215,7 +215,7 @@ void cpu_run3(){
 	}
 
 
-	if(!clk_off && (nc1020mode||nc2000mode||nc3000mode||pc1000mode)) {
+	if(!clk_off && (nc1020mode||nc2000mode||nc3000mode||tc1000mode||pc1000mode)) {
 		bool KeepTimer01_new(uint64_t last_p_cycles, uint64_t p_cycles);
 		long long scaled_last_p_cycles = last_p_cycles;
 		long long scaled_p_cycles = p_cycles;
@@ -251,7 +251,7 @@ void cpu_run3(){
 			}
 		}
 
-		if(nc2000mode||nc3000mode) {
+		if(nc2000mode||nc3000mode||tc1000mode) {
 			// for nc2000 only:
 			// tbc=0x0c, so L10 triggers TBI interrupt, it happens every time L10 flips from 0 to 1
 			// from 0x1830 to 0x1fff, L10 flips 0->1 only 1 time.  but 1 sounds too slow, 2 sounds correct. (compared with physical wqx game music)
@@ -265,7 +265,7 @@ void cpu_run3(){
 		}
 	}
 
-	if(nc1020mode||nc2000mode||nc3000mode){//kept running after clock off
+	if(nc1020mode||nc2000mode||nc3000mode||tc1000mode){//kept running after clock off
 		int n=256;
 		if(rtc_speed!=1.0) {
 			n=int(256*rtc_speed);
@@ -284,7 +284,7 @@ void cpu_run3(){
 					//prevents from sleep
 					//not exist in physical devide, but 
 					if(nc1020mode) Store(1143, 0);//prevent sleep
-					else if(nc2000mode||nc3000mode) Store(1025, 0);
+					else if(nc2000mode||nc3000mode||tc1000mode) Store(1025, 0);
 				}
 				//bump the 1/256 second
 				bumpRTC();
@@ -305,7 +305,7 @@ void cpu_run3(){
 
 			if(trigger256_cnt%128==64){ //avoid nmi triggerd at same time as rtc irq
 				if (nmiEnable()){
-					if(nc1020mode||nc2000mode||nc3000mode){
+					if(nc1020mode||nc2000mode||nc3000mode||tc1000mode){
 						if(debug_level>=1) printf("nmi!\n");
 					}
 					cpu->set_nmi_pending();
@@ -328,13 +328,13 @@ void cpu_run3(){
 		}
 	}
 
-	if(!clk_off && (nc1020mode||nc2000mode||nc3000mode)){
+	if(!clk_off && (nc1020mode||nc2000mode||nc3000mode||tc1000mode)){
 		// without FP nc1020 physical dump won't work (include nc1020 and nc1020tw)
 		// pc2000hd.doc says "Lcd Common data FP (72HZ)" , nc2000hd.doc says "P34: Lcd Common data FP (73.8HZ)"
 		// todo: make this part of better lcd driver implementation
 		int trigger_cycles= 0;
 		if(nc1020mode) trigger_cycles= CYCLES_SECOND/72;
-		else if(nc2000mode||nc3000mode) trigger_cycles= CYCLES_SECOND*10/738;
+		else if(nc2000mode||nc3000mode||tc1000mode) trigger_cycles= CYCLES_SECOND*10/738;
 		else assert(false);
 		
 		int FP_tigger=trigger_every_x_cycle(trigger_cycles);

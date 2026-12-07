@@ -469,7 +469,7 @@ static void UpdateKeypadRegistersNC3000_Physical() //AI written
 
 void UpdateKeypadRegisters()
 {
-    if (nc3000mode) {
+    if (nc3000mode || tc1000mode) {
         UpdateKeypadRegistersNC3000_Physical();
         return;
     }
@@ -769,7 +769,7 @@ void __iocallconv Write0BPort3LCDStartAddr( BYTE write, BYTE value )
     if (pc1000mode||nc1020mode||nc2000mode){
         // SPDC1016 (PC1000) & SPDC1024 (NC1020/NC2000): reading $0B bit 0 is P30/ONOFF_i input
         zpioregs[io0B_port3_data] = (value & 0xFE) | (zpioregs[io0B_port3_data] & 1);
-    } else if (nc3000mode) {
+    } else if (nc3000mode || tc1000mode) {
         // SPDC1064 moved Port 3 to $0E; $0B is pure I/O LCD control (bit 0 = LCDIR1)
         zpioregs[io0B_port3_data] = value;
     } else assert(false);
@@ -858,7 +858,7 @@ BYTE __iocallconv Read18Port4( BYTE )
         //this is R/B of nand on nc2000, without it the UI is very slow
         return nand_is_ready() ? (zpioregs[io18_port4_data] | 0x20) : (zpioregs[io18_port4_data] & ~0x20);
     }
-    if(nc3000mode){
+    if(nc3000mode || tc1000mode){
         return nand_is_ready() ? (zpioregs[io18_port4_data] | 0x01) : (zpioregs[io18_port4_data] & ~0x01);
     }
     return zpioregs[io18_port4_data];

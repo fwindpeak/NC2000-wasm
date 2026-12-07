@@ -181,14 +181,14 @@ void cpu_run(){ //legacy cpu loop1, not suggested to use unless for comparison a
 		uint32_t CpuTicks = LEGACY_CpuExecute();
 		cycles+=CpuTicks;
 
-		if(nc2000mode||nc3000mode){
+		if(nc2000mode||nc3000mode||tc1000mode){
 			Store(1025, 0); //set idle time to zero, prevent sleep
 		}
 		gDeadlockCounter++;
 		bool needirq = false;
 		//don't use magic number
 		//if (gDeadlockCounter == 6000) {
-		if ((nc2000mode||nc3000mode||pc1000mode) && cycles >= timebase_cycles) {
+		if ((nc2000mode||nc3000mode||tc1000mode||pc1000mode) && cycles >= timebase_cycles) {
 			timebase_cycles += LEGACY_CYCLES_TIMEBASE;
 			// overflowed
 			gDeadlockCounter = 0;
@@ -307,7 +307,7 @@ void cpu_run2(){ //legacy cpu loop2, not suggested to use unless for comparison 
 	bool needirq = false;
 	//don't use magic number
 	//if (gDeadlockCounter == 6000) {
-	if ((nc2000mode||nc3000mode||pc1000mode) && cycles >= timebase_cycles) {
+	if ((nc2000mode||nc3000mode||tc1000mode||pc1000mode) && cycles >= timebase_cycles) {
 		timebase_cycles += LEGACY_CYCLES_TIMEBASE;
 		// overflowed
 		gDeadlockCounter = 0;

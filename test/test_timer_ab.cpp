@@ -10,7 +10,7 @@
 
 // Minimal globals required by timer_ab.cpp
 nc2k_states_t nc2k_states;
-bool pc1000mode = false, nc1020mode = false, nc2000mode = false, nc3000mode = false;
+bool pc1000mode = false, nc1020mode = false, nc2000mode = false, nc3000mode = false, tc1000mode = false;
 uint32_t CYCLES_SECOND = 3686400;
 int debug_level = 0;
 

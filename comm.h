@@ -87,6 +87,7 @@ global switch
 extern bool nc1020mode;
 extern bool nc2000mode;
 extern bool nc3000mode;
+extern bool tc1000mode;
 extern bool pc1000mode;
 extern bool nc1020tw_mode;
 extern bool tc800mode;
@@ -343,6 +344,7 @@ inline string get_str_of_mode(){
     if(nc1020mode) return "NC1020";
     if(nc2000mode) return "NC2000";
     if(nc3000mode) return "NC3000";
+    if(tc1000mode) return "TC1000";
     if(pc1000mode) return "PC1000";
     if(tc800mode) return "TC800";
     return "";

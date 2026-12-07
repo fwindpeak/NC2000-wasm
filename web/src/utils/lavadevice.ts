@@ -129,6 +129,7 @@ function extractPlistString(xml: string, key: string): string | undefined {
 function normalizeModel(rawModel?: string, hasPage12?: boolean, hasNand0?: boolean, hasRom?: boolean): PersistedRomModel {
   const lower = (rawModel || '').toLowerCase();
   if (lower.includes('tc800') || hasPage12) return 'tc800';
+  if (lower.includes('tc1000')) return 'tc1000';
   if (lower.includes('nc3000') || lower.includes('nc3k')) return 'nc3000';
   if (lower.includes('pc1000')) return 'pc1000';
   if (lower.includes('1020tw')) return 'nc1020tw';

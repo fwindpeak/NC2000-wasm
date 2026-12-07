@@ -128,6 +128,9 @@ void main_loop() {
         if(nc2000mode||nc3000mode){
             sync_time_2000();
         }
+        if(tc1000mode){
+            sync_time_tc1000();
+        }
         if(nc1020mode){
             sync_time_1020();
         }
@@ -205,6 +208,10 @@ void main_loop() {
           if(nc2000mode||nc3000mode){
             printf("sync time on power save resume\n");
             sync_time_2000();
+          }
+          if(tc1000mode){
+            printf("sync time on power save resume\n");
+            sync_time_tc1000();
           }
           if(nc1020mode){
             printf("sync time on power save resume\n");

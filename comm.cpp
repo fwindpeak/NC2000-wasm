@@ -10,6 +10,7 @@ global switch
 bool nc1020mode = false;
 bool nc2000mode = false;
 bool nc3000mode = false;
+bool tc1000mode = false;
 bool pc1000mode = false;
 bool nc1020tw_mode =false;
 bool tc800mode = false;
@@ -177,7 +178,7 @@ void init_parameters(){
     //static_multipler=1; //tmp fix for speed and crash
 
     // cpu cycles per second (cpu freq).
-    CYCLES_SECOND = 3686400*(pc1000mode||nc1020mode) + 4915200*(nc2000mode) + 4915200*2*nc3000mode + 51609600*(tc800mode);
+    CYCLES_SECOND = 3686400*(pc1000mode||nc1020mode) + 4915200*(nc2000mode) + 4915200*2*(nc3000mode||tc1000mode) + 51609600*(tc800mode);
     CYCLES_SECOND *= oc_factor;
     CYCLES_MS = CYCLES_SECOND / 1000;
     printf("cycles per second is %d\n",CYCLES_SECOND);
@@ -193,10 +194,10 @@ void init_parameters(){
     rom related
     ===================
     */
-    num_nor_pages =0x10+uint32_t(nc1020mode&&nc1020tw_mode)*0x10+uint32_t(nc3000mode)*0x10;
+    num_nor_pages =0x10+uint32_t(nc1020mode&&nc1020tw_mode)*0x10+uint32_t(nc3000mode||tc1000mode)*0x10;
 
     //this is the nand pages of 528byte each
-    num_nand_pages = 0+ uint32_t(nc2000mode)*65536  + uint32_t(nc3000mode)*65536*2;
+    num_nand_pages = 0+ uint32_t(nc2000mode||tc1000mode)*65536  + uint32_t(nc3000mode)*65536*2;
 
     num_rom_pages = 0x300;
     ROM_SIZE = 0x8000 * num_rom_pages;

@@ -384,7 +384,7 @@ void copy_items_deref(vector<TKeyItem*> &src, vector<TKeyItem> &dst){
 void init_keyitems(){
   sdl_to_item.clear();
   vector<TKeyItem> current_items;
-  if(nc2000mode || nc1020mode || nc3000mode){ // their keyboard scans are similar
+  if(nc2000mode || nc1020mode || nc3000mode || tc1000mode){ // their keyboard scans are similar
     if(!pro_key){
       copy_items_deref(items, current_items);
     }else{
@@ -400,7 +400,7 @@ void init_keyitems(){
         current_items.push_back(TKeyItem(0, -1, 2,0, NULL, NULL, "infra_red", {SDLK_LALT})); 
       }
     }
-    if(nc3000mode) {
+    if(nc3000mode || tc1000mode) {
       copy_items_deref(items3000_special, current_items);
       if(!pro_key){
           copy_items_deref(items3000_col1, current_items);
@@ -519,7 +519,7 @@ void SetKeyWayback(int code_y,int code_x, bool down_or_up){
   if(pc1000mode){
     //todo: hotkey wake up
   }
-  if(nc3000mode){
+  if(nc3000mode || tc1000mode){
       if(code_x==0 && code_y==4 && down_or_up){
           void warm_reset_if_clkoff();
           warm_reset_if_clkoff();

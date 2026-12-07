@@ -550,7 +550,7 @@ const lidKeys: KeyData[] = [
 const emptyKey: KeyData = { label: '', subscript: '', superscript: '', sdlKeys: [] };
 
 // 下机身第一排功能键（冰蓝发音键 + RESET + 淡绿功能键）
-const funRow: KeyData[] = [
+const defaultFunRow: KeyData[] = [
   { label: '发音', subscript: '', superscript: '', sdlKeys: ['SDLK_SEMICOLON'], classes: ['fun-key', 'fun-sky'] },
   { label: '报时', subscript: '', superscript: '', sdlKeys: ['SDLK_QUOTE'], classes: ['fun-key', 'fun-sky'] },
   emptyKey,
@@ -562,6 +562,40 @@ const funRow: KeyData[] = [
   { label: '时间', subscript: '', superscript: '其他', sdlKeys: ['SDLK_F10'], classes: ['fun-key', 'fun-sage'] },
   { label: '网络', subscript: '', superscript: '', sdlKeys: ['SDLK_F11'], classes: ['fun-key', 'fun-sage'] },
 ];
+
+// NC3000 顶排快捷键映射（与 items3000_special F5~F11 一一对应）
+const nc3kFunRow: KeyData[] = [
+  { label: '发音', subscript: '', superscript: '', sdlKeys: ['SDLK_SEMICOLON'], classes: ['fun-key', 'fun-sky'] },
+  { label: '报时', subscript: '', superscript: '', sdlKeys: ['SDLK_QUOTE'], classes: ['fun-key', 'fun-sky'] },
+  emptyKey,
+  { label: '英汉', subscript: '', superscript: '汉英', sdlKeys: ['SDLK_F5'], classes: ['fun-key', 'fun-sage'] },
+  { label: 'AHD', subscript: '', superscript: '词库', sdlKeys: ['SDLK_F6'], classes: ['fun-key', 'fun-sage'] },
+  { label: '剑桥', subscript: '', superscript: '学习', sdlKeys: ['SDLK_F7'], classes: ['fun-key', 'fun-sage'] },
+  { label: 'PDA', subscript: '', superscript: '游戏', sdlKeys: ['SDLK_F8'], classes: ['fun-key', 'fun-sage'] },
+  { label: '计算', subscript: '', superscript: '换算', sdlKeys: ['SDLK_F9'], classes: ['fun-key', 'fun-sage'] },
+  { label: '时间', subscript: '', superscript: '系统', sdlKeys: ['SDLK_F10'], classes: ['fun-key', 'fun-sage'] },
+  { label: '网络', subscript: '', superscript: '', sdlKeys: ['SDLK_F11'], classes: ['fun-key', 'fun-sage'] },
+];
+
+// TC1000 顶排快捷键映射（与主菜单 12 宫格一一对应）
+const tc1kFunRow: KeyData[] = [
+  { label: '发音', subscript: '', superscript: '', sdlKeys: ['SDLK_SEMICOLON'], classes: ['fun-key', 'fun-sky'] },
+  { label: '报时', subscript: '', superscript: '', sdlKeys: ['SDLK_QUOTE'], classes: ['fun-key', 'fun-sky'] },
+  emptyKey,
+  { label: '英汉', subscript: '', superscript: '汉英', sdlKeys: ['SDLK_F5'], classes: ['fun-key', 'fun-sage'] },
+  { label: '新华', subscript: '', superscript: '词库', sdlKeys: ['SDLK_F6'], classes: ['fun-key', 'fun-sage'] },
+  { label: '剑桥', subscript: '', superscript: '学习', sdlKeys: ['SDLK_F7'], classes: ['fun-key', 'fun-sage'] },
+  { label: '资讯', subscript: '', superscript: '百科', sdlKeys: ['SDLK_F8'], classes: ['fun-key', 'fun-sage'] },
+  { label: '计算', subscript: '', superscript: '换算', sdlKeys: ['SDLK_F9'], classes: ['fun-key', 'fun-sage'] },
+  { label: '时间', subscript: '', superscript: '系统', sdlKeys: ['SDLK_F10'], classes: ['fun-key', 'fun-sage'] },
+  { label: '网络', subscript: '', superscript: '', sdlKeys: ['SDLK_F11'], classes: ['fun-key', 'fun-sage'] },
+];
+
+const funRow = computed<KeyData[]>(() => {
+  if (props.model === 'tc1000') return tc1kFunRow;
+  if (props.model === 'nc3000') return nc3kFunRow;
+  return defaultFunRow;
+});
 
 // 主键盘 4 行矩阵
 const mainRows: KeyData[][] = [

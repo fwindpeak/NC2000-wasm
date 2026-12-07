@@ -42,7 +42,7 @@ int io_v2_read(int address) {
     if(nc2000mode&&log_all_dsp_io&& address>=0x30 && address<=0x33){
         printf("[io_v2_read] address=%02x\n",address);
     }
-    if(nc1020mode||nc2000mode||nc3000mode||pc1000mode){
+    if(nc1020mode||nc2000mode||nc3000mode||tc1000mode||pc1000mode){
         if(address==0x04) return Read04StopTimer0(address);
         if(address==0x05) return Read05StartTimer0(address);
         if(address==0x06) return Read06StopTimer1(address);
@@ -77,7 +77,7 @@ int io_v2_read(int address) {
             }
         }
     }
-    if(nc1020mode||nc2000mode||nc3000mode){
+    if(nc1020mode||nc2000mode||nc3000mode||tc1000mode){
         if(address==0x0c){
             //pc1000's 0x0c has different definition, if used it won't boot
             return Read0CGeneralStatus(address);
@@ -102,7 +102,7 @@ int io_v2_read(int address) {
                 return dsp_read_data();
         }
     }
-    if(nc3000mode){
+    if(nc3000mode||tc1000mode){
         if(address==0x39) {
             return read_nand();
         }
@@ -154,7 +154,7 @@ int cks_to_speed_scaledown(int cks){
             case 7: ret=int_inf; break; 
             default:assert(false);
         }
-    }else if(nc3000mode){ //the definition is not same as spdc1024
+    }else if(nc3000mode||tc1000mode){ //the definition is not same as spdc1024
         switch(cks){
             case 0: ret=32; break;
             case 1: ret=4; break;
@@ -188,7 +188,7 @@ void io_v2_write(int address, int value) {
             return nand_write(value);
         }
     }
-    if(nc3000mode){
+    if(nc3000mode||tc1000mode){
         if(address==0x39) {
             return nand_write(value);
         } 
@@ -198,7 +198,7 @@ void io_v2_write(int address, int value) {
         }
     }
 
-    if(nc2000mode||nc3000mode){
+    if(nc2000mode||nc3000mode||tc1000mode){
         if(false){
             if(address==0x32) {
                 printf("<w %02x>",value);
@@ -240,7 +240,7 @@ void io_v2_write(int address, int value) {
                 return;
         }
     }
-    if(nc1020mode||nc2000mode||nc3000mode||pc1000mode){
+    if(nc1020mode||nc2000mode||nc3000mode||tc1000mode||pc1000mode){
         if(address==0x04){
             Write04GeneralCtrl(address,value);
             if(debug_level>=2) printf("Write04GeneralCtrl %02x TBC=%02x\n",value,value&0xf);
@@ -328,7 +328,7 @@ void io_v2_write(int address, int value) {
             return Write23(address,value);
         }*/
     }
-    if(nc1020mode||nc2000mode||nc3000mode){
+    if(nc1020mode||nc2000mode||nc3000mode||tc1000mode){
         if(address==0x3e||address==0x3f){
             if (patch_table_experiment) {
 			    void write_0x3e_0x3f_patchtable_helper(int address,int value);
@@ -371,7 +371,7 @@ void io_v2_write(int address, int value) {
             if(index == 0x25) {//XM0CF: bit 7 is RAMV
                 super_switch();
             }
-            if(nc3000mode){
+            if(nc3000mode||tc1000mode){
                 if(index == 0x20){//P06 direction control
                     UpdateKeypadRegisters();
                 }
@@ -397,7 +397,7 @@ void io_v2_write(int address, int value) {
             return;
         case 0x19:
             ioReg[0x19] = value;
-            if (nc3000mode) super_switch();
+            if (nc3000mode||tc1000mode) super_switch();
             return;
         case 0x1a:
             ioReg[0x1a] = value;

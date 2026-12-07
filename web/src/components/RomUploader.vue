@@ -39,6 +39,9 @@
         <template v-if="selectedModel === 'tc800'">
           支持直接拖入单个 .lavadevice 设备包，或 .nor / .nand（.page12 可选）
         </template>
+        <template v-else-if="selectedModel === 'tc1000'">
+          支持一次拖入或分次补齐 .nor / .nand 文件（.nand0 可选，未提供将自动合成）
+        </template>
         <template v-else>
           支持一次拖入或分次补齐 {{ requiredExtText }} 共 {{ activeSlotDefs.length }} 个文件（也支持 .lavadevice）
         </template>
@@ -132,7 +135,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 
-export type RomModel = 'nc2000' | 'nc3000' | 'nc1020' | 'nc1020tw' | 'pc1000' | 'tc800';
+export type RomModel = 'nc2000' | 'nc3000' | 'tc1000' | 'nc1020' | 'nc1020tw' | 'pc1000' | 'tc800';
 
 export interface CustomRomPayload {
   name: string;
@@ -156,6 +159,7 @@ const emit = defineEmits<{
 }>();
 
 const modelOptions: Array<{ value: RomModel; label: string; slots: RomSlotKey[] }> = [
+  { value: 'tc1000', label: 'TC1000 (.nor/.nand，.nand0 可选)', slots: ['nor', 'nand', 'nand0'] },
   { value: 'tc800', label: 'TC800 (.lavadevice 或 .nor/.nand/.page12)', slots: ['nor', 'nand', 'page12'] },
   { value: 'nc2000', label: 'NC2000 / NC2600 (.nor/.nand/.nand0)', slots: ['nor', 'nand', 'nand0'] },
   { value: 'nc3000', label: 'NC3000 (.nor/.nand/.nand0)', slots: ['nor', 'nand', 'nand0'] },
@@ -195,7 +199,15 @@ const activeSlotKeys = computed<RomSlotKey[]>(() => {
   return found ? found.slots : ['nor', 'nand', 'nand0'];
 });
 
-const activeSlotDefs = computed(() => activeSlotKeys.value.map((key) => allSlotDefs[key]));
+const activeSlotDefs = computed(() =>
+  activeSlotKeys.value.map((key) => {
+    const def = allSlotDefs[key];
+    if (key === 'nand0' && selectedModel.value === 'tc1000') {
+      return { ...def, optional: true };
+    }
+    return def;
+  })
+);
 
 const acceptExtensions = computed(() => {
   const exts = activeSlotDefs.value.map((s) => `.${s.ext}`);
@@ -258,16 +270,18 @@ function maybeInferModel(files: File[]) {
       selectedModel.value = 'pc1000';
     } else if (joined.includes('1020tw')) {
       selectedModel.value = 'nc1020tw';
-    } else if (selectedModel.value === 'nc2000' || selectedModel.value === 'nc3000' || selectedModel.value === 'tc800') {
+    } else if (selectedModel.value === 'nc2000' || selectedModel.value === 'nc3000' || selectedModel.value === 'tc1000' || selectedModel.value === 'tc800') {
       selectedModel.value = 'nc1020';
     }
   } else if (hasNand && !hasRom) {
-    if (joined.includes('3000') || joined.includes('nc3k')) {
+    if (joined.includes('tc1000')) {
+      selectedModel.value = 'tc1000';
+    } else if (joined.includes('3000') || joined.includes('nc3k')) {
       selectedModel.value = 'nc3000';
-    } else if (hasNand0 && selectedModel.value !== 'nc2000' && selectedModel.value !== 'nc3000') {
+    } else if (hasNand0 && selectedModel.value !== 'nc2000' && selectedModel.value !== 'nc3000' && selectedModel.value !== 'tc1000') {
       selectedModel.value = 'nc2000';
-    } else if (!hasNand0 && selectedModel.value !== 'nc2000' && selectedModel.value !== 'nc3000' && selectedModel.value !== 'tc800') {
-      selectedModel.value = 'nc2000';
+    } else if (!hasNand0 && selectedModel.value !== 'nc2000' && selectedModel.value !== 'nc3000' && selectedModel.value !== 'tc1000' && selectedModel.value !== 'tc800') {
+      selectedModel.value = 'tc1000';
     }
   }
 }

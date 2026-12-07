@@ -11,7 +11,7 @@
 // Minimal stubs required by NekoDriverIO.cpp
 nc2k_states_t nc2k_states;
 uint8_t *ram_io = nc2k_states.ram_io;
-bool pc1000mode = false, nc1020mode = true, nc2000mode = false, nc3000mode = false;
+bool pc1000mode = false, nc1020mode = true, nc2000mode = false, nc3000mode = false, tc1000mode = false;
 int debug_level = 0;
 bool enable_debug_timer = false;
 int enable_key_debug_once = 0;

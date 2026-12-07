@@ -67,6 +67,15 @@ void handle_rom(){
 		nc2k_rom.norFlashPath = rom_path + ".nor";
 	}
 
+	if(tc1000mode){
+		if(rom_path.empty()){
+			rom_path = "roms/tc1000";
+		}
+		nc2k_rom.nand0Path = rom_path + ".nand0";
+		nc2k_rom.nandFlashPath = rom_path + ".nand";
+		nc2k_rom.norFlashPath = rom_path + ".nor";
+	}
+
 	if(tc800mode){
 		if(rom_path.empty()){
 			rom_path = "roms/tc800";
@@ -98,6 +107,7 @@ void process_args(int argc, char *argv[])
 		{"pc1000", no_argument, 0, 1},
 		{"nc2000", no_argument, 0, 1},
 		{"nc3000", no_argument, 0, 1},
+		{"tc1000", no_argument, 0, 1},
 		{"tc800", no_argument, 0, 1},
 		{"no-keepon", no_argument, 0, 1},
 		{"no-sync", no_argument, 0, 1},
@@ -220,6 +230,10 @@ void process_args(int argc, char *argv[])
 			else if(strcmp(long_options[option_index].name,"nc3000")==0)
 			{
 				nc3000mode = true;
+			}
+			else if(strcmp(long_options[option_index].name,"tc1000")==0)
+			{
+				tc1000mode = true;
 			}
 			else if(strcmp(long_options[option_index].name,"tc800")==0)
 			{
@@ -476,6 +490,7 @@ void process_args(int argc, char *argv[])
 	mode_cnt+= pc1000mode;
 	mode_cnt+= nc2000mode;
 	mode_cnt+= nc3000mode;
+	mode_cnt+= tc1000mode;
 	mode_cnt+= tc800mode;
 	if(mode_cnt==0 && rom_path.empty()){
 		vector<char> tmp;
@@ -491,6 +506,7 @@ void process_args(int argc, char *argv[])
 				else if(vec[0] == "pc1000") pc1000mode = true;
 				else if(vec[0] == "nc2000") nc2000mode = true;
 				else if(vec[0] == "nc3000") nc3000mode = true;
+				else if(vec[0] == "tc1000") tc1000mode = true;
 				else if(vec[0] == "tc800") tc800mode = true;
 				else {
 					printf("invalid model %s\n", vec[0].c_str());
@@ -514,7 +530,7 @@ void process_args(int argc, char *argv[])
 		nc2000mode = true;
 	}
 	if(mode_cnt>1){
-		printf("only one of --nc1020, --pc1000, --nc2000, --nc3000, --tc800 can be specified\n");
+		printf("only one of --nc1020, --pc1000, --nc2000, --nc3000, --tc1000, --tc800 can be specified\n");
 		exit(-1);
 	}
 

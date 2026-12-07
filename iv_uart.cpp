@@ -219,7 +219,7 @@ void handle_uart_parameter_change(){
         default:
             assert(false);
     }
-    if(nc3000mode){
+    if(nc3000mode||tc1000mode){
         // looks like datasheet is wrong or out dated.
         // value comfirmed by wqxfixer
         // 0 -----> 230400  same as spdc1024

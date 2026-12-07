@@ -166,6 +166,16 @@ const romConfigs = reactive<Record<string, RomConfig>>({
       { url: 'roms/nc3000.nand.gz', vfsPath: '/roms/nc3000.nand', size: 43352985 },
     ],
   },
+  tc1000: {
+    name: 'TC1000 纯音王',
+    tag: 'TC1000',
+    sizeLabel: '24.2 MB',
+    args: ['--tc1000', '--rom', 'roms/tc1000'],
+    files: [
+      { url: 'roms/tc1000.nor', vfsPath: '/roms/tc1000.nor', size: 1048576 },
+      { url: 'roms/tc1000.nand.gz', vfsPath: '/roms/tc1000.nand', size: 24303688 },
+    ],
+  },
   tc800: {
     name: 'TC800 · 内核 1.6（16灰阶）',
     tag: 'TC800',
@@ -965,6 +975,7 @@ function parseRomDescriptor(romKey: string): RomDescriptor {
     const arg = args[i];
     if (arg === '--nc2000') model = 'nc2000';
     else if (arg === '--nc3000') model = 'nc3000';
+    else if (arg === '--tc1000') model = 'tc1000';
     else if (arg === '--nc1020') model = 'nc1020';
     else if (arg === '--nc1020tw') model = 'nc1020tw';
     else if (arg === '--pc1000') model = 'pc1000';
@@ -978,7 +989,7 @@ function parseRomDescriptor(romKey: string): RomDescriptor {
     model,
     romPath,
     vfsPrefix,
-    hasNand: model === 'nc2000' || model === 'nc3000' || model === 'tc800',
+    hasNand: model === 'nc2000' || model === 'nc3000' || model === 'tc1000' || model === 'tc800',
     hasPage12: model === 'tc800',
   };
 }
@@ -1820,6 +1831,7 @@ function buildReloadCommand(args: string[], withState = false): string {
     const arg = args[i];
     if (arg === '--nc2000') model = 'nc2000';
     else if (arg === '--nc3000') model = 'nc3000';
+    else if (arg === '--tc1000') model = 'tc1000';
     else if (arg === '--nc1020') model = 'nc1020';
     else if (arg === '--nc1020tw') model = 'nc1020tw';
     else if (arg === '--pc1000') model = 'pc1000';
@@ -1926,6 +1938,14 @@ async function handleCustomRomLoad(payload: CustomRomPayload) {
         } else {
           page12Bytes = new Uint8Array(131072);
           page12Bytes.fill(0xff);
+        }
+      } else if (resolvedModel === 'tc1000') {
+        if (!payload.nand) {
+          throw new Error('TC1000 需要提供 .nor 和 .nand 文件（.nand0 可选）');
+        }
+        nandBytes = new Uint8Array(await payload.nand.arrayBuffer());
+        if (payload.nand0) {
+          nand0Bytes = new Uint8Array(await payload.nand0.arrayBuffer());
         }
       } else if (resolvedModel === 'nc2000' || resolvedModel === 'nc3000') {
         if (!payload.nand || !payload.nand0) {
@@ -2471,21 +2491,19 @@ onUnmounted(() => {
                 <div class="inline-row">
                   <select id="rom-select" v-model="currentRom" class="ui-select">
                     <option v-for="(config, key) in romConfigs" :key="key" :value="key">
-                      {{ config.name }} · {{ config.isCustom ? '本地已存' : (loadedRomKeys.has(key) ? '已缓存' : config.sizeLabel) }}
+                      {{ config.name }} · {{ config.isCustom ? '本地已存' : (loadedRomKeys.has(key) ? '已缓存' :
+                      config.sizeLabel) }}
                     </option>
                   </select>
-                  <button type="button" class="ui-btn primary shrink-0" :disabled="!wasmInstance || (loadState.active && loadState.phase !== 'error')"
+                  <button type="button" class="ui-btn primary shrink-0"
+                    :disabled="!wasmInstance || (loadState.active && loadState.phase !== 'error')"
                     @click="applyRomChange">
                     切换
                   </button>
-                  <button
-                    v-if="romConfigs[currentRom]?.isCustom"
-                    type="button"
-                    class="ui-btn danger-subtle shrink-0"
+                  <button v-if="romConfigs[currentRom]?.isCustom" type="button" class="ui-btn danger-subtle shrink-0"
                     :disabled="currentRom === activeRomKey"
                     :title="currentRom === activeRomKey ? '请先切换到其他 ROM 再删除' : '从本地 IndexedDB 删除此自定义 ROM'"
-                    @click="handleDeleteCurrentCustomRom"
-                  >
+                    @click="handleDeleteCurrentCustomRom">
                     删
                   </button>
                 </div>
@@ -2497,11 +2515,9 @@ onUnmounted(() => {
                     <span class="inline-progress-pct">{{ loadState.percent }}%</span>
                   </div>
                   <div class="inline-progress-track">
-                    <div
-                      class="inline-progress-fill"
+                    <div class="inline-progress-fill"
                       :class="{ indeterminate: loadState.phase === 'wasm' || loadState.phase === 'decompressing' || loadState.phase === 'writing' }"
-                      :style="{ width: `${loadState.phase === 'wasm' ? 30 : loadState.percent}%` }"
-                    ></div>
+                      :style="{ width: `${loadState.phase === 'wasm' ? 30 : loadState.percent}%` }"></div>
                   </div>
                   <div class="inline-progress-meta">
                     <span>{{ formattedProgressBytes || loadState.detail }}</span>
@@ -2522,8 +2538,7 @@ onUnmounted(() => {
 
           <!-- 分组 2: 即时存档与持久化 -->
           <section class="menu-group" :class="{ expanded: openGroups.saves }">
-            <button type="button" class="group-header" :aria-expanded="openGroups.saves"
-              @click="toggleGroup('saves')">
+            <button type="button" class="group-header" :aria-expanded="openGroups.saves" @click="toggleGroup('saves')">
               <span class="group-title-wrap">
                 <svg class="group-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -2534,7 +2549,8 @@ onUnmounted(() => {
                 <span class="group-title">即时存档</span>
               </span>
               <span class="group-meta">
-                <span class="group-pill">{{ currentRomSlots.length > 0 ? `${currentRomSlots.length} 存档` : 'IndexedDB' }}</span>
+                <span class="group-pill">{{ currentRomSlots.length > 0 ? `${currentRomSlots.length} 存档` : 'IndexedDB'
+                  }}</span>
                 <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                   stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polyline points="6 9 12 15 18 9" />
@@ -2542,28 +2558,14 @@ onUnmounted(() => {
               </span>
             </button>
             <div v-show="openGroups.saves" class="group-body">
-              <SaveManager
-                :is-ready="isRunning"
-                :is-busy="isSaveBusy || isTransferBusy"
-                :current-rom-name="currentRomName"
-                :slots="currentRomSlots"
-                v-model:auto-save-enabled="autoSaveEnabled"
-                v-model:auto-load-state="autoLoadState"
-                :status-message="saveStatusMessage"
-                :status-type="saveStatusType"
-                :storage-hint="storageHint"
-                @quick-save-all="handleQuickSaveAll"
-                @quick-save-flash="handleQuickSaveFlash"
-                @quick-load-latest="handleQuickLoadLatest"
-                @cold-reload="handleColdReload"
-                @create-slot="handleCreateNamedSlot"
-                @load-slot="handleLoadSlot"
-                @overwrite-slot="handleOverwriteSlot"
-                @export-slot="handleExportSlot"
-                @delete-slot="handleDeleteSlot"
-                @import-slot="handleImportSlotFile"
-                @factory-reset="handleFactoryReset"
-              />
+              <SaveManager :is-ready="isRunning" :is-busy="isSaveBusy || isTransferBusy"
+                :current-rom-name="currentRomName" :slots="currentRomSlots" v-model:auto-save-enabled="autoSaveEnabled"
+                v-model:auto-load-state="autoLoadState" :status-message="saveStatusMessage"
+                :status-type="saveStatusType" :storage-hint="storageHint" @quick-save-all="handleQuickSaveAll"
+                @quick-save-flash="handleQuickSaveFlash" @quick-load-latest="handleQuickLoadLatest"
+                @cold-reload="handleColdReload" @create-slot="handleCreateNamedSlot" @load-slot="handleLoadSlot"
+                @overwrite-slot="handleOverwriteSlot" @export-slot="handleExportSlot" @delete-slot="handleDeleteSlot"
+                @import-slot="handleImportSlotFile" @factory-reset="handleFactoryReset" />
             </div>
           </section>
 
@@ -2594,30 +2596,17 @@ onUnmounted(() => {
                 <div class="lcd-config-section">
                   <div class="foldable-section-head">
                     <span class="field-label">屏幕配色</span>
-                    <button
-                      v-if="isLcdConfigModified"
-                      type="button"
-                      class="link-btn"
-                      @click="resetLcdDisplayConfig"
-                    >
+                    <button v-if="isLcdConfigModified" type="button" class="link-btn" @click="resetLcdDisplayConfig">
                       恢复默认
                     </button>
                   </div>
                   <div class="lcd-preset-grid" role="group" aria-label="屏幕配色方案">
-                    <button
-                      v-for="preset in LCD_COLOR_PRESETS"
-                      :key="preset.id"
-                      type="button"
-                      class="lcd-preset-btn"
-                      :class="{ active: lcdConfig.colorPreset === preset.id }"
-                      :title="preset.description"
-                      @click="setLcdColorPreset(preset.id)"
-                    >
-                      <span
-                        class="lcd-preset-swatch"
+                    <button v-for="preset in LCD_COLOR_PRESETS" :key="preset.id" type="button" class="lcd-preset-btn"
+                      :class="{ active: lcdConfig.colorPreset === preset.id }" :title="preset.description"
+                      @click="setLcdColorPreset(preset.id)">
+                      <span class="lcd-preset-swatch"
                         :style="{ backgroundColor: preset.swatchBg, '--swatch-ink': preset.swatchInk }"
-                        aria-hidden="true"
-                      ></span>
+                        aria-hidden="true"></span>
                       <span>{{ preset.label }}</span>
                     </button>
                   </div>
@@ -2632,26 +2621,12 @@ onUnmounted(() => {
                       <label for="latency-slider" class="field-label">液晶响应残影</label>
                       <span class="zoom-value">{{ latencyLevelLabel }}</span>
                     </div>
-                    <input
-                      id="latency-slider"
-                      type="range"
-                      min="0"
-                      max="100"
-                      step="5"
-                      :value="lcdConfig.lcdLatencyLevel"
-                      class="ui-range"
-                      @input="handleLatencySliderInput"
-                    />
+                    <input id="latency-slider" type="range" min="0" max="100" step="5"
+                      :value="lcdConfig.lcdLatencyLevel" class="ui-range" @input="handleLatencySliderInput" />
                     <div class="lcd-latency-presets" role="group" aria-label="残影预设档位">
-                      <button
-                        v-for="preset in LCD_LATENCY_PRESETS"
-                        :key="preset.level"
-                        type="button"
-                        class="seg-btn"
-                        :class="{ active: lcdConfig.lcdLatencyLevel === preset.level }"
-                        :title="preset.title"
-                        @click="setLcdLatencyLevel(preset.level)"
-                      >
+                      <button v-for="preset in LCD_LATENCY_PRESETS" :key="preset.level" type="button" class="seg-btn"
+                        :class="{ active: lcdConfig.lcdLatencyLevel === preset.level }" :title="preset.title"
+                        @click="setLcdLatencyLevel(preset.level)">
                         {{ preset.label }}
                       </button>
                     </div>
@@ -2666,10 +2641,8 @@ onUnmounted(() => {
                         <input id="lcd-follow-sys" v-model="lcdConfig.followSystemBrightness" type="checkbox" />
                         <span>联动系统亮度</span>
                       </label>
-                      <span
-                        class="foldable-badge"
-                        :class="{ active: lcdConfig.followSystemBrightness && systemBrightness.max > 0 }"
-                      >
+                      <span class="foldable-badge"
+                        :class="{ active: lcdConfig.followSystemBrightness && systemBrightness.max > 0 }">
                         {{ systemBrightnessBadge }}
                       </span>
                     </div>
@@ -2680,16 +2653,8 @@ onUnmounted(() => {
                       </label>
                       <span class="zoom-value">{{ contrastOffsetLabel }}</span>
                     </div>
-                    <input
-                      id="contrast-slider"
-                      type="range"
-                      min="-1"
-                      max="1"
-                      step="0.05"
-                      :value="lcdConfig.contrastOffset"
-                      class="ui-range"
-                      @input="handleContrastSliderInput"
-                    />
+                    <input id="contrast-slider" type="range" min="-1" max="1" step="0.05"
+                      :value="lcdConfig.contrastOffset" class="ui-range" @input="handleContrastSliderInput" />
                     <div class="lcd-contrast-scale" aria-hidden="true">
                       <span>浅</span>
                       <span>默认</span>
@@ -2728,37 +2693,21 @@ onUnmounted(() => {
                     </span>
                   </div>
                   <label class="ui-checkbox">
-                    <input
-                      id="foldable-auto"
-                      type="checkbox"
-                      :checked="foldableAutoAdapt"
-                      @change="handleFoldableAutoChange"
-                    />
+                    <input id="foldable-auto" type="checkbox" :checked="foldableAutoAdapt"
+                      @change="handleFoldableAutoChange" />
                     <span>外屏自动合盖，内屏自动展开上下屏</span>
                   </label>
                   <div class="foldable-segmented" role="group" aria-label="折叠屏形态模式">
-                    <button
-                      type="button"
-                      class="seg-btn"
-                      :class="{ active: foldableOverride === 'auto' }"
-                      @click="setFoldableOverride('auto')"
-                    >
+                    <button type="button" class="seg-btn" :class="{ active: foldableOverride === 'auto' }"
+                      @click="setFoldableOverride('auto')">
                       自动检测
                     </button>
-                    <button
-                      type="button"
-                      class="seg-btn"
-                      :class="{ active: foldableOverride === 'outer' }"
-                      @click="setFoldableOverride('outer')"
-                    >
+                    <button type="button" class="seg-btn" :class="{ active: foldableOverride === 'outer' }"
+                      @click="setFoldableOverride('outer')">
                       模拟外屏
                     </button>
-                    <button
-                      type="button"
-                      class="seg-btn"
-                      :class="{ active: foldableOverride === 'inner' }"
-                      @click="setFoldableOverride('inner')"
-                    >
+                    <button type="button" class="seg-btn" :class="{ active: foldableOverride === 'inner' }"
+                      @click="setFoldableOverride('inner')">
                       模拟内屏
                     </button>
                   </div>
@@ -2864,8 +2813,7 @@ onUnmounted(() => {
               <FileTransfer :wasm-instance="wasmInstance" :wasm-ready="Boolean(wasmInstance)"
                 :send-command="executeWqxCommand" :on-output="onOutput"
                 @vfs-changed="fileManagerRef?.refreshCurrentDirectory(); refreshSaveSlotsAndStats()"
-                @busy-change="isTransferBusy = $event"
-                @put-completed="handleTransferPutCompleted" />
+                @busy-change="isTransferBusy = $event" @put-completed="handleTransferPutCompleted" />
             </div>
           </section>
 
@@ -2888,23 +2836,14 @@ onUnmounted(() => {
               </span>
             </button>
             <div v-show="openGroups.vfs" class="group-body">
-              <FileManager
-                ref="fileManagerRef"
-                :wasm-instance="wasmInstance"
-                :send-command="executeWqxCommand"
-                @storage-changed="refreshSaveSlotsAndStats()"
-              />
+              <FileManager ref="fileManagerRef" :wasm-instance="wasmInstance" :send-command="executeWqxCommand"
+                @storage-changed="refreshSaveSlotsAndStats()" />
             </div>
           </section>
         </div>
 
         <footer class="sidebar-footer">
-          <button
-            v-if="deferredInstallPrompt"
-            type="button"
-            class="sidebar-pwa-btn"
-            @click="triggerPwaInstall"
-          >
+          <button v-if="deferredInstallPrompt" type="button" class="sidebar-pwa-btn" @click="triggerPwaInstall">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -2938,8 +2877,7 @@ onUnmounted(() => {
             <span class="label-mobile">菜单</span>
           </button>
 
-          <button type="button" class="active-rom-chip" :title="`${currentRomName}（点击切换 ROM）`"
-            @click="openRomPanel">
+          <button type="button" class="active-rom-chip" :title="`${currentRomName}（点击切换 ROM）`" @click="openRomPanel">
             <span class="chip-dot" :class="{ online: isRunning }"></span>
             <span class="chip-name chip-name-desktop">{{ currentRomName }}</span>
             <span class="chip-name chip-name-mobile">{{ currentRomTag }}</span>
@@ -2951,14 +2889,8 @@ onUnmounted(() => {
             <span v-show="showSpinner" class="mini-spinner"></span>
             <span class="boot-status-text">{{ statusText }}</span>
           </div>
-          <button
-            v-if="isRunning"
-            type="button"
-            class="topbar-save-btn"
-            :disabled="isSaveBusy || isTransferBusy"
-            title="保存闪存与 RAM 即时状态到浏览器 IndexedDB (save_all)"
-            @click="handleQuickSaveAll"
-          >
+          <button v-if="isRunning" type="button" class="topbar-save-btn" :disabled="isSaveBusy || isTransferBusy"
+            title="保存闪存与 RAM 即时状态到浏览器 IndexedDB (save_all)" @click="handleQuickSaveAll">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
@@ -2968,14 +2900,8 @@ onUnmounted(() => {
             <span class="label-desktop">{{ isSaveBusy ? '保存中...' : '即时存档' }}</span>
             <span class="label-mobile">{{ isSaveBusy ? '保存中' : '存档' }}</span>
           </button>
-          <button
-            v-if="deferredInstallPrompt"
-            type="button"
-            class="pwa-install-btn"
-            title="将文曲星模拟器安装到桌面或主屏幕（支持离线运行）"
-            aria-label="安装应用"
-            @click="triggerPwaInstall"
-          >
+          <button v-if="deferredInstallPrompt" type="button" class="pwa-install-btn" title="将文曲星模拟器安装到桌面或主屏幕（支持离线运行）"
+            aria-label="安装应用" @click="triggerPwaInstall">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -2984,15 +2910,10 @@ onUnmounted(() => {
             </svg>
             <span class="label-desktop">安装应用</span>
           </button>
-          <button
-            type="button"
-            class="topbar-fold-btn"
-            :class="{ folded: isFolded }"
-            :aria-pressed="isFolded"
-            :title="isFolded ? '翻开文曲星机身' : '合盖折叠文曲星'"
-            @click="toggleFold"
-          >
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <button type="button" class="topbar-fold-btn" :class="{ folded: isFolded }" :aria-pressed="isFolded"
+            :title="isFolded ? '翻开文曲星机身' : '合盖折叠文曲星'" @click="toggleFold">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <template v-if="isFolded">
                 <rect x="4" y="3" width="16" height="8" rx="1.5" />
                 <rect x="4" y="13" width="16" height="8" rx="1.5" />
@@ -3022,37 +2943,25 @@ onUnmounted(() => {
       </header>
 
       <!-- 模拟器舞台视口 -->
-      <div
-        ref="stageViewportRef"
-        class="stage-viewport"
-        :class="{
-          'is-fit-mode': autoFitEnabled,
-          'is-foldable-outer': isFoldableOuter,
-          'is-foldable-outer-vertical': isOuterCoverVertical,
-          'is-foldable-inner': isFoldableInner && !isFolded,
-          'is-foldable-tabletop': isFoldableTabletop && !isFolded,
-        }"
-      >
+      <div ref="stageViewportRef" class="stage-viewport" :class="{
+        'is-fit-mode': autoFitEnabled,
+        'is-foldable-outer': isFoldableOuter,
+        'is-foldable-outer-vertical': isOuterCoverVertical,
+        'is-foldable-inner': isFoldableInner && !isFolded,
+        'is-foldable-tabletop': isFoldableTabletop && !isFolded,
+      }">
         <div class="zoom-sizer" :style="zoomSizerStyle">
           <div ref="deviceRef" class="wqx-device" :class="{ 'is-tc800': isTc800Model }" :style="zoomTransformStyle">
-            <div ref="stage3dRef" class="wqx-stage-3d" :class="{ 'is-folded': isFolded, 'is-animating': isAnimatingFold }">
+            <div ref="stage3dRef" class="wqx-stage-3d"
+              :class="{ 'is-folded': isFolded, 'is-animating': isAnimatingFold }">
               <div ref="clamshellRef" class="wqx-clamshell">
                 <!-- 3D 翻盖总成：围绕下方转轴中心线在 0deg ~ -180deg 逐帧流畅翻转 -->
-                <div
-                  ref="lidFlipperRef"
-                  class="wqx-lid-flipper"
-                  :class="{ 'is-folded': isFolded, 'is-animating': isAnimatingFold }"
-                >
+                <div ref="lidFlipperRef" class="wqx-lid-flipper"
+                  :class="{ 'is-folded': isFolded, 'is-animating': isAnimatingFold }">
                   <!-- 上翻盖正面：香槟金外框 + 顶部卡扣 + 银灰液晶屏框 + 底部硬件功能条 -->
                   <div class="wqx-lid wqx-lid-front">
                     <!-- 上盖顶部中央翻盖卡扣（点击可快速合盖，与下机身底部卡扣槽一一对应） -->
-                    <button
-                      type="button"
-                      class="lid-latch"
-                      title="点击合盖折叠"
-                      aria-label="点击合盖折叠"
-                      @click="setFolded(true)"
-                    >
+                    <button type="button" class="lid-latch" title="点击合盖折叠" aria-label="点击合盖折叠" @click="setFolded(true)">
                       <span class="lid-latch-hook"></span>
                       <span class="lid-latch-cavity"></span>
                     </button>
@@ -3074,80 +2983,73 @@ onUnmounted(() => {
                           </div>
 
                           <div class="lcd-cavity" :style="{ '--lcd-cavity-bg': activeLcdPreset.cavityBg }">
-                          <canvas ref="canvasRef" class="emscripten" oncontextmenu="event.preventDefault()" tabindex="-1"
-                            width="972" height="435"></canvas>
+                            <canvas ref="canvasRef" class="emscripten" oncontextmenu="event.preventDefault()"
+                              tabindex="-1" width="972" height="435"></canvas>
 
-                          <!-- 屏幕内加载进度 HUD（首次启动 / 切换未缓存 ROM 时显示） -->
-                          <div v-if="loadState.active" class="lcd-loading-overlay">
-                            <div class="lcd-loading-card">
-                              <div class="lcd-load-header">
-                                <div class="lcd-load-title-wrap">
-                                  <span v-if="loadState.phase !== 'error'" class="lcd-spinner"></span>
-                                  <span v-else class="lcd-error-badge">!</span>
-                                  <div>
-                                    <div class="lcd-load-title">{{ loadState.title }}</div>
-                                    <div class="lcd-load-sub">{{ loadState.detail }}</div>
+                            <!-- 屏幕内加载进度 HUD（首次启动 / 切换未缓存 ROM 时显示） -->
+                            <div v-if="loadState.active" class="lcd-loading-overlay">
+                              <div class="lcd-loading-card">
+                                <div class="lcd-load-header">
+                                  <div class="lcd-load-title-wrap">
+                                    <span v-if="loadState.phase !== 'error'" class="lcd-spinner"></span>
+                                    <span v-else class="lcd-error-badge">!</span>
+                                    <div>
+                                      <div class="lcd-load-title">{{ loadState.title }}</div>
+                                      <div class="lcd-load-sub">{{ loadState.detail }}</div>
+                                    </div>
                                   </div>
+                                  <span v-if="loadState.phase !== 'error'" class="lcd-load-pct">
+                                    {{ loadState.phase === 'wasm' ? '...' : `${loadState.percent}%` }}
+                                  </span>
                                 </div>
-                                <span v-if="loadState.phase !== 'error'" class="lcd-load-pct">
-                                  {{ loadState.phase === 'wasm' ? '...' : `${loadState.percent}%` }}
-                                </span>
-                              </div>
 
-                              <div v-if="loadState.phase !== 'error'" class="lcd-progress-track">
-                                <div
-                                  class="lcd-progress-fill"
-                                  :class="{ indeterminate: loadState.phase === 'wasm' || loadState.phase === 'decompressing' || loadState.phase === 'writing' }"
-                                  :style="{ width: `${loadState.phase === 'wasm' ? 32 : loadState.percent}%` }"
-                                ></div>
-                              </div>
+                                <div v-if="loadState.phase !== 'error'" class="lcd-progress-track">
+                                  <div class="lcd-progress-fill"
+                                    :class="{ indeterminate: loadState.phase === 'wasm' || loadState.phase === 'decompressing' || loadState.phase === 'writing' }"
+                                    :style="{ width: `${loadState.phase === 'wasm' ? 32 : loadState.percent}%` }"></div>
+                                </div>
 
-                              <div v-if="loadState.phase !== 'error'" class="lcd-telemetry">
-                                <span>{{ formattedProgressBytes || '准备连接...' }}</span>
-                                <span class="lcd-telemetry-right">
-                                  <span v-if="formattedDownloadSpeed" class="lcd-speed">{{ formattedDownloadSpeed }}</span>
-                                  <span v-if="loadState.currentFile" class="lcd-file">{{ loadState.currentFile }}</span>
-                                </span>
-                              </div>
-                              <div v-else class="lcd-error-msg">{{ loadState.error }}</div>
+                                <div v-if="loadState.phase !== 'error'" class="lcd-telemetry">
+                                  <span>{{ formattedProgressBytes || '准备连接...' }}</span>
+                                  <span class="lcd-telemetry-right">
+                                    <span v-if="formattedDownloadSpeed" class="lcd-speed">{{ formattedDownloadSpeed
+                                      }}</span>
+                                    <span v-if="loadState.currentFile" class="lcd-file">{{ loadState.currentFile
+                                      }}</span>
+                                  </span>
+                                </div>
+                                <div v-else class="lcd-error-msg">{{ loadState.error }}</div>
 
-                              <div class="lcd-netdisk-banner">
-                                <span>在线 ROM 体积较大（约 10~42 MB），若当前网络下载较慢，建议前往网盘下载完整 ROM 包到本地，直接拖入页面即可离线加载。</span>
-                              </div>
+                                <div class="lcd-netdisk-banner">
+                                  <span>在线 ROM 体积较大（约 10~42 MB），若当前网络下载较慢，建议前往网盘下载完整 ROM 包到本地，直接拖入页面即可离线加载。</span>
+                                </div>
 
-                              <div class="lcd-load-actions">
-                                <button type="button" class="lcd-action-btn primary" @click="openLocalRomUploader">
-                                  改用本地上传 ROM
-                                </button>
-                                <button
-                                  v-if="loadState.phase === 'error'"
-                                  type="button"
-                                  class="lcd-action-btn"
-                                  @click="applyRomChange"
-                                >
-                                  重试在线下载
-                                </button>
-                                <button
-                                  v-if="loadState.canCancel && loadState.phase !== 'error'"
-                                  type="button"
-                                  class="lcd-action-btn"
-                                  @click="cancelActiveDownload"
-                                >
-                                  取消下载
-                                </button>
-                              </div>
+                                <div class="lcd-load-actions">
+                                  <button type="button" class="lcd-action-btn primary" @click="openLocalRomUploader">
+                                    改用本地上传 ROM
+                                  </button>
+                                  <button v-if="loadState.phase === 'error'" type="button" class="lcd-action-btn"
+                                    @click="applyRomChange">
+                                    重试在线下载
+                                  </button>
+                                  <button v-if="loadState.canCancel && loadState.phase !== 'error'" type="button"
+                                    class="lcd-action-btn" @click="cancelActiveDownload">
+                                    取消下载
+                                  </button>
+                                </div>
 
-                              <div class="lcd-copyright">
-                                版权声明：ROM 收集于网络，版权归 GGV 所有，仅供个人学习研究，请勿用于商业用途。
+                                <div class="lcd-copyright">
+                                  版权声明：ROM 收集于网络，版权归 GGV 所有，仅供个人学习研究，请勿用于商业用途。
+                                </div>
                               </div>
                             </div>
-                          </div>
                           </div>
                         </div>
 
                         <div v-if="isTc800Model" class="tc800-bezel-bottom" aria-hidden="true">
                           <div class="tc800-screen-nums">
-                            <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]" :key="n" class="tc800-num-badge">{{ n }}</span>
+                            <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]" :key="n" class="tc800-num-badge">{{ n
+                              }}</span>
                           </div>
                           <div class="tc800-logo-mark">
                             <span class="tc-red">TC</span><span class="tc-silver">800</span>
@@ -3159,7 +3061,8 @@ onUnmounted(() => {
                       </div>
 
                       <!-- 上盖底部银色硬件按键区（仅 NC 系列；TC800 将开/关与 F1~F4 集成在下机身顶排） -->
-                      <VirtualKeyboard v-if="!isTc800Model" :wasmInstance="wasmInstance" :model="activeRomModel" section="lid" />
+                      <VirtualKeyboard v-if="!isTc800Model" :wasmInstance="wasmInstance" :model="activeRomModel"
+                        section="lid" />
                     </div>
 
                     <!-- 合盖翻转时的自然内屏环境遮光层 -->
@@ -3175,14 +3078,8 @@ onUnmounted(() => {
 
                   <!-- 上翻盖背面：文曲星闭合状态拉丝银灰 + 香槟金外壳 -->
                   <div class="wqx-lid-back">
-                    <LidOuterCover
-                      :model-tag="currentRomTag"
-                      :folded="isFolded"
-                      :animating="isAnimatingFold"
-                      :open-hint-text="outerCoverHintText"
-                      :hide-hint="isFoldableOuter"
-                      @open="setFolded(false)"
-                    />
+                    <LidOuterCover :model-tag="currentRomTag" :folded="isFolded" :animating="isAnimatingFold"
+                      :open-hint-text="outerCoverHintText" :hide-hint="isFoldableOuter" @open="setFolded(false)" />
                   </div>
                 </div>
 
@@ -3234,10 +3131,8 @@ onUnmounted(() => {
         </div>
 
         <!-- 折叠屏外屏合盖提示条 / 模拟模式浮动提示（原生 1x 清晰度，不随设备缩放模糊） -->
-        <div
-          v-if="(isFoldableOuter && isFolded && !isAnimatingFold) || foldableOverride !== 'auto'"
-          class="foldable-stage-banner"
-        >
+        <div v-if="(isFoldableOuter && isFolded && !isAnimatingFold) || foldableOverride !== 'auto'"
+          class="foldable-stage-banner">
           <span class="foldable-banner-dot" :class="{ inner: isFoldableInner }"></span>
           <span class="foldable-banner-text">
             <template v-if="isFoldableOuter && isFolded">
@@ -3250,20 +3145,12 @@ onUnmounted(() => {
               {{ foldableStatusLabel }}
             </template>
           </span>
-          <button
-            v-if="isFoldableOuter && isFolded"
-            type="button"
-            class="foldable-banner-action"
-            @click="setFolded(false)"
-          >
+          <button v-if="isFoldableOuter && isFolded" type="button" class="foldable-banner-action"
+            @click="setFolded(false)">
             仍要开盖
           </button>
-          <button
-            v-if="foldableOverride !== 'auto'"
-            type="button"
-            class="foldable-banner-action muted"
-            @click="setFoldableOverride('auto')"
-          >
+          <button v-if="foldableOverride !== 'auto'" type="button" class="foldable-banner-action muted"
+            @click="setFoldableOverride('auto')">
             退出模拟
           </button>
         </div>
@@ -3797,9 +3684,11 @@ body,
   0% {
     transform: translateX(-60%);
   }
+
   50% {
     transform: translateX(120%);
   }
+
   100% {
     transform: translateX(260%);
   }
@@ -4462,14 +4351,12 @@ body,
   /* 折叠屏内屏上下分屏氛围：上屏区清透亮面 + 中央转轴折痕光影 + 下屏键盘暖灰桌面 */
   &.is-foldable-inner {
     background:
-      linear-gradient(
-        180deg,
+      linear-gradient(180deg,
         rgba(255, 255, 255, 0.36) 0%,
         rgba(243, 241, 235, 0.22) 48.8%,
         rgba(24, 26, 31, 0.06) 50%,
         rgba(232, 230, 223, 0.42) 51.2%,
-        rgba(222, 219, 210, 0.56) 100%
-      );
+        rgba(222, 219, 210, 0.56) 100%);
   }
 }
 
@@ -4674,16 +4561,14 @@ body,
   border-radius: 3px;
   transform-origin: top center;
   transform: translateZ(2px) rotateX(90deg);
-  background: linear-gradient(
-    90deg,
-    #8c7256 0%,
-    #d6c0a4 6%,
-    #e5e2e6 10%,
-    #eceaed 50%,
-    #e5e2e6 90%,
-    #d6c0a4 94%,
-    #8c7256 100%
-  );
+  background: linear-gradient(90deg,
+      #8c7256 0%,
+      #d6c0a4 6%,
+      #e5e2e6 10%,
+      #eceaed 50%,
+      #e5e2e6 90%,
+      #d6c0a4 94%,
+      #8c7256 100%);
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.78),
     inset 0 -1px 2px rgba(48, 38, 28, 0.4);
@@ -4789,13 +4674,11 @@ body,
 /* 哑光银灰拉丝内屏框（还原 NC2600C 银灰面板质感，左右留出舒适边框宽度） */
 .wqx-lens {
   background:
-    repeating-linear-gradient(
-      90deg,
+    repeating-linear-gradient(90deg,
       rgba(255, 255, 255, 0.04) 0px,
       rgba(255, 255, 255, 0.04) 1px,
       rgba(0, 0, 0, 0.02) 1px,
-      rgba(0, 0, 0, 0.02) 3px
-    ),
+      rgba(0, 0, 0, 0.02) 3px),
     linear-gradient(180deg, #aaafb6 0%, #9b9fa7 55%, #8f939b 100%);
   padding: 16px 11px 10px;
   border-bottom: 1px solid #7f848d;
@@ -5100,14 +4983,12 @@ canvas.emscripten {
 .hinge-cap {
   width: 66px;
   height: 24px;
-  background: linear-gradient(
-    180deg,
-    #dcd9d3 0%,
-    #f9f8f5 32%,
-    #ffffff 52%,
-    #e5e2dc 80%,
-    #beb9b0 100%
-  );
+  background: linear-gradient(180deg,
+      #dcd9d3 0%,
+      #f9f8f5 32%,
+      #ffffff 52%,
+      #e5e2dc 80%,
+      #beb9b0 100%);
   border-top: 1px solid #c5c0b7;
   border-bottom: 1px solid #aba69d;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92);
@@ -5187,13 +5068,11 @@ canvas.emscripten {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(
-    180deg,
-    rgba(16, 20, 28, 0.62) 0%,
-    rgba(16, 20, 28, 0.42) 55%,
-    rgba(16, 20, 28, 0.18) 86%,
-    rgba(16, 20, 28, 0) 100%
-  );
+  background: linear-gradient(180deg,
+      rgba(16, 20, 28, 0.62) 0%,
+      rgba(16, 20, 28, 0.42) 55%,
+      rgba(16, 20, 28, 0.18) 86%,
+      rgba(16, 20, 28, 0) 100%);
   transform-origin: top center;
   transform: scaleY(var(--deck-shadow-scale, 0.12));
   opacity: var(--deck-shadow-opacity, 0);
@@ -5208,13 +5087,11 @@ canvas.emscripten {
   padding: 0 32px;
   border-radius: 8px;
   background:
-    repeating-linear-gradient(
-      90deg,
+    repeating-linear-gradient(90deg,
       rgba(255, 255, 255, 0.08) 0px,
       rgba(255, 255, 255, 0.08) 1px,
       rgba(0, 0, 0, 0.015) 1px,
-      rgba(0, 0, 0, 0.015) 3px
-    ),
+      rgba(0, 0, 0, 0.015) 3px),
     linear-gradient(180deg, #e7eaef 0%, #d7dbe2 52%, #c9ced7 100%);
   border: 1px solid #adb3be;
   box-shadow:
@@ -5382,13 +5259,11 @@ canvas.emscripten {
     padding: 10px 18px 10px 12px;
     border-bottom: none;
     background:
-      repeating-linear-gradient(
-        90deg,
+      repeating-linear-gradient(90deg,
         rgba(255, 255, 255, 0.24) 0px,
         rgba(255, 255, 255, 0.24) 4px,
         rgba(202, 188, 128, 0.18) 4px,
-        rgba(202, 188, 128, 0.18) 8px
-      ),
+        rgba(202, 188, 128, 0.18) 8px),
       linear-gradient(180deg, #f3eec9 0%, #ebe3b6 54%, #e5dca9 100%);
     box-shadow:
       inset 0 2px 3px rgba(255, 255, 255, 0.72),

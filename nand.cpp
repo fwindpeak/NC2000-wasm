@@ -12,11 +12,54 @@ static uint8_t* ram_io = nc2k_states.ram_io;
 static char nand[65536*2][528];
 char * nand_magic= &nand[0][0]+0x210;
 
+static uint8_t tc1000_parity8(uint8_t x){
+    x ^= x >> 4;
+    x ^= x >> 2;
+    x ^= x >> 1;
+    return x & 1;
+}
+
+static void tc1000_calc_nand_ecc(const uint8_t* page512, uint8_t ecc3[3], uint8_t& xor_all){
+    uint8_t lp[18] = {};
+    uint8_t cp[6] = {};
+    uint8_t x = 0;
+    for(int i = 0; i < 512; i++){
+        uint8_t b = page512[i];
+        x ^= b;
+        uint8_t pr = tc1000_parity8(b);
+        for(int bit = 0; bit < 9; bit++){
+            lp[2 * bit + ((i >> bit) & 1)] ^= pr;
+        }
+        cp[0] ^= tc1000_parity8(b & 0x55);
+        cp[1] ^= tc1000_parity8(b & 0xAA);
+        cp[2] ^= tc1000_parity8(b & 0x33);
+        cp[3] ^= tc1000_parity8(b & 0xCC);
+        cp[4] ^= tc1000_parity8(b & 0x0F);
+        cp[5] ^= tc1000_parity8(b & 0xF0);
+    }
+    uint8_t b0 = 0, b1 = 0;
+    for(int k = 0; k < 8; k++){
+        b0 |= (uint8_t)(lp[2 * k + 1] << k);
+        b1 |= (uint8_t)(lp[2 * k] << k);
+    }
+    ecc3[0] = b0;
+    ecc3[1] = b1;
+    ecc3[2] = (uint8_t)((cp[5] << 7) | (cp[3] << 6) | (cp[1] << 5) | (lp[17] << 4) |
+                        (cp[4] << 3) | (cp[2] << 2) | (cp[0] << 1) | lp[16]);
+    xor_all = x;
+}
+
 void read_nand0_file(){
     memset(nand,0xff, 64*528);
     char *p0= &nand[0][0];
     FILE *f = fopen(nc2k_rom.nand0Path.c_str(), "rb");
     if(f==0) {
+        if(tc1000mode){
+            // TC1000 dumps normally omit .nand0; synthesize block 0/1 with "ggv tc1000" at page 1 (0x210), matching TC1000EMUX.
+            memcpy(p0 + 0x210, "ggv tc1000", 10);
+            printf("tc1000: synthesized nand0 magic: ggv tc1000\n");
+            return;
+        }
         printf("file %s not exist!\n",nc2k_rom.nand0Path.c_str());
         exit(-1);
     }
@@ -48,6 +91,10 @@ void read_nand_file(){
     long long fsize = ftell(f);
     fseek(f, 0, SEEK_SET);  /* same as rewind(f); */
     printf("<nand_file_size=%llu>\n",fsize);
+    if(tc1000mode){
+        // Auto-detect 32MB (65536 pages) vs 64MB (131072 pages) TC1000 NAND dumps.
+        num_nand_pages = (fsize > (long long)(65536 - 64) * 528) ? (65536 * 2) : 65536;
+    }
     long long expected_size=num_nand_pages*528-64*528;
     if(fsize<expected_size){
         printf("%s expected_size=%lld, actual_size=%lld; pad with 0xFF\n",nc2k_rom.nandFlashPath.c_str(),expected_size,fsize);
@@ -59,6 +106,30 @@ void read_nand_file(){
     assert(fsize + 64*528 <= (int)sizeof(nand));
     fread(p0, fsize, 1, f);
     fclose(f);
+
+    if(tc1000mode){
+        // TC1000EMUX compatibility patch: fix 0xFF 0xE0 partition entries in pages 64..67 and recompute ECC+XOR.
+        for(int p = 0; p < 4; p++){
+            uint8_t* pg = (uint8_t*)&nand[64 + p][0];
+            if(pg[0] == 0xFF && pg[1] == 0xFF) break;
+            bool modified = false;
+            for(int j = 0; j < 16; j++){
+                uint8_t* e = pg + j * 32;
+                if(!(e[0] == 0xFF && e[1] == 0xFF) && e[2] == 0xFF && e[3] == 0xE0){
+                    e[3] = 0xFF;
+                    modified = true;
+                }
+            }
+            if(modified){
+                uint8_t ecc[3], xor_all = 0;
+                tc1000_calc_nand_ecc(pg, ecc, xor_all);
+                pg[0x206] = ecc[0];
+                pg[0x207] = ecc[1];
+                pg[0x208] = ecc[2];
+                pg[0x20a] = xor_all;
+            }
+        }
+    }
 
 #if 0
     if(nc2000mode){
@@ -84,9 +155,10 @@ void read_nand_file(){
 }
 
 void write_nand0_file(string file){
-    if(!nc2000mode &&!nc3000mode) return;
+    if(!nc2000mode && !nc3000mode && !tc1000mode) return;
     if(file.empty()) file=nc2k_rom.nand0Path;
     else file+=".nand0";
+    if(tc1000mode && !fileExists(file)) return;
     FILE *f = fopen(file.c_str(), "wb");
     if(!f) {
         printf("failed to open file [%s] for writing!\n", file.c_str());
@@ -97,7 +169,7 @@ void write_nand0_file(string file){
 }
 
 void write_nand_file(string file){
-    if(!nc2000mode &&!nc3000mode) return;
+    if(!nc2000mode && !nc3000mode && !tc1000mode) return;
     if(file.empty()) file=nc2k_rom.nandFlashPath;
     else file+=".nand";
     FILE *f = fopen(file.c_str(), "wb");
@@ -184,9 +256,9 @@ uint8_t read_nand(){
     bool CLE;
     bool ALE;
     bool CEB;
-    assert(nc3000mode || nc2000mode);
+    assert(nc3000mode || tc1000mode || nc2000mode);
 
-    if(nc3000mode){
+    if(nc3000mode || tc1000mode){
         CLE = ram_io[0x18]&0x20;
         ALE = ram_io[0x18]&0x10;
         CEB = ram_io[0x18]&0x04;
@@ -237,6 +309,7 @@ uint8_t read_nand(){
         char id[2];
         if(nc2000mode) {id[0] = 0xec;id[1] = 0x75;}
         else if(nc3000mode) {id[0] = 0x98;id[1] = 0x76;}
+        else if(tc1000mode) {id[0] = 0xec;id[1] = (num_nand_pages > 65536) ? 0x76 : 0x75;}
         else assert(false);
         return id[(nand_read_offset++)%2];
     }
@@ -320,8 +393,8 @@ void nand_write(uint8_t value){
     bool CLE;
     bool ALE;
     bool CEB;
-    assert(nc3000mode || nc2000mode);
-    if(nc3000mode){
+    assert(nc3000mode || tc1000mode || nc2000mode);
+    if(nc3000mode || tc1000mode){
         CLE = ram_io[0x18]&0x20;
         ALE = ram_io[0x18]&0x10;
         CEB = ram_io[0x18]&0x04;

@@ -253,7 +253,7 @@ below are all legacy fields, only used in old cpu_loop or io
 		memset(ext_reg+8, 0, sizeof(ext_reg)-8);// clear non-rtc regs
 		memset(&RESET_STATE_BEGIN,0,(size_t)(&RESET_STATE_END - &RESET_STATE_BEGIN));
 
-		if(nc3000mode){
+		if(nc3000mode||tc1000mode){
 			//without this reset doesn't work correctly sometimes
 			//not sure if this is real hardware behavior on 3k
 			memset(ram,0,sizeof(ram));

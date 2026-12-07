@@ -80,7 +80,7 @@ static inline float map_luma_to_shadow(float luma, const unsigned char colors[4]
 //   NC1020:              RAM $0532 -> 0..7  (UI 1..8,  default 4 -> 5)
 //   PC1000:              hardware potentiometer only (no OS register)
 static bool read_wqx_system_brightness(int &level_1based, int &max_level, double &normalized_contrast) {
-  if (nc2000mode) {
+  if (nc2000mode || tc1000mode) {
     uint8_t raw = nc2k_states.ram[0x03E9];
     if (raw > 15 || (!lcd_last_on_state && raw == 0)) {
       raw = 8;
@@ -288,11 +288,11 @@ void Render(u64_t tick) {
   bool lcd_on = true;
   if(tc800mode){
     lcd_on = tc800_is_lcd_on();
-  }else if(nc2000mode||nc1020mode||nc3000mode||pc1000mode){
+  }else if(nc2000mode||nc1020mode||nc3000mode||tc1000mode||pc1000mode){
     uint8_t* ram_io=nc2k_states.ram_io;
     if(nc2000mode) lcd_on = (lcden && lcdon); //pin31 is lcden, nc2000 connects it, nc1020 doesn't connect it
     else lcd_on = lcdon; // SPDC1064 changed $0B b1 from LCDEN to FMEN
-    if((nc2000mode||nc1020mode||nc3000mode) && (ram_io[0x05] & 0x07) == 0){ // SPDC1024/1064: CPS=000 disables LCD shift clock CP
+    if((nc2000mode||nc1020mode||nc3000mode||tc1000mode) && (ram_io[0x05] & 0x07) == 0){ // SPDC1024/1064: CPS=000 disables LCD shift clock CP
       lcd_on=false;
     }
     if(is_clk_off()){ //clk off

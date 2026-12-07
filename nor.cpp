@@ -47,6 +47,14 @@ void InitNorInfoBlock(){
         nor_info_block[8]=0xfc;
         nor_info_block[9]=0x03;
     }
+    if(tc1000mode){
+        static const uint8_t tc1000_info[20] = {
+            0xbd, 0xf0, 0xd4, 0xb6, 0xbc, 0xfb, 'T', 'C',
+            0xe8, 0x03, 'J', 0x01, 0x00, 0x00, 0x00, 0x4f,
+            0x05, 0x09, 0x03, 0x01
+        };
+        memcpy(nor_info_block, tc1000_info, sizeof(tc1000_info));
+    }
 }
 void LoadNor(){
 	assert(sizeof(nor_buff) >= NOR_SIZE);
@@ -68,8 +76,24 @@ void LoadNor(){
         }
         fprintf(stderr,"<<cnt=%d>>\n",cnt);
     }else{
-        fread(temp_buff, 1, NOR_SIZE, file);
-        if(nor_read_format== PHYSICAL_ORDER){
+        memset(temp_buff, 0xff, NOR_SIZE);
+        size_t sz = fread(temp_buff, 1, NOR_SIZE, file);
+        if(tc1000mode && sz >= 0x8002 && temp_buff[0x8000] == 0x60 && temp_buff[0x8001] == 0xEA){
+            // Lee's embedded/short TC1000 NOR format: bank 0 linear, banks 1..31 half-swapped,
+            // plus TC1000 info block patched at bank 29 + 0x3000 (0xEB000).
+            ProcessBinaryLinear(nor_buff, temp_buff, 0x8000);
+            if(sz > 0x8000){
+                uint32_t rest = (uint32_t)((sz - 0x8000) & ~0x7FFFU);
+                if(rest > NOR_SIZE - 0x8000) rest = NOR_SIZE - 0x8000;
+                ProcessBinaryRev(nor_buff + 0x8000, temp_buff + 0x8000, rest);
+            }
+            static const uint8_t tc1000_info[20] = {
+                0xbd, 0xf0, 0xd4, 0xb6, 0xbc, 0xfb, 'T', 'C',
+                0xe8, 0x03, 'J', 0x01, 0x00, 0x00, 0x00, 0x4f,
+                0x05, 0x09, 0x03, 0x01
+            };
+            memcpy(nor_buff + 29 * 0x8000 + 0x3000, tc1000_info, sizeof(tc1000_info));
+        }else if(nor_read_format== PHYSICAL_ORDER){
             ProcessBinaryLinear(nor_buff, temp_buff, NOR_SIZE);
         }else if(nor_read_format== WQX2KUTIL){
             ProcessBinaryRev(nor_buff, temp_buff, NOR_SIZE);
@@ -138,8 +162,8 @@ bool read_nor(uint16_t addr, uint8_t &value){
         if(addr==0x8000) {
             if(pc1000mode||nc3000mode){
                 value= 0xBF; //from wayback
-            }else if(nc2000mode||nc1020mode){
-                value= 0xC7;// from datasheet but not sure if it's exactly same datasheet
+            }else if(nc2000mode||nc1020mode||tc1000mode){
+                value= 0xC7;// from datasheet / TC1000EMUX
             }else assert(false);
             return true;
         }else if (addr==0x8001){
@@ -147,6 +171,8 @@ bool read_nor(uint16_t addr, uint8_t &value){
                 value = 0xD7;
             }else if(nc3000mode){
                 value = 0xD8;
+            }else if(tc1000mode){
+                value = 0xD5;
             }else assert(false);
             return true;
         }else {
@@ -180,7 +206,7 @@ void write_nor0(uint16_t addr,uint8_t value){
 
     uint8_t bank_idx = ram_io[0x00];
 
-	if(nc1020mode||nc2000mode||nc3000mode){
+	if(nc1020mode||nc2000mode||nc3000mode||tc1000mode){
 		if (bank_idx >= 0x80 && addr>=0x4000 && addr<=0xbfff) {
 			if(debug_level>=1) printf("oops, suspicious write to nor, bank_idx=%02x, addr=%04x\n",bank_idx, addr);
 			/*
@@ -192,7 +218,7 @@ void write_nor0(uint16_t addr,uint8_t value){
 		}
 	}
 
-    if(nc2000mode||nc3000mode){
+    if(nc2000mode||nc3000mode||tc1000mode){
 		//assert(addr>=0x4000&& addr<=0xbfff);
 	}
 
@@ -257,13 +283,13 @@ void write_nor0(uint16_t addr,uint8_t value){
         if (fp_type == NOR_CMD::BYTE_PROGRAM) {
             memmap[addr>>13][addr&0x1fff] &= value;
             fp_step = 4;
-            if(pc1000mode||nc3000mode) reset_nor_status();
+            if(pc1000mode||nc3000mode||tc1000mode) reset_nor_status();
             return;
         } else if (fp_type == NOR_CMD::INFO_BYTE_PROGRAM) {
             nor_info_block[addr & 0x1ff] &= value;
             RATE_LIMIT_LOG(3000,5,"WARN: info byte program at addr=0x%04x, value=0x%02x", addr, value);
             fp_step = 4;
-            if(pc1000mode||nc3000mode) reset_nor_status();
+            if(pc1000mode||nc3000mode||tc1000mode) reset_nor_status();
             return;
         } else if (fp_type == NOR_CMD::BLOCK_OR_MASS_ERASE || fp_type == NOR_CMD::INFO_OR_BMASS_ERASE) {
             if (addr_is_0x5555 && value == 0xAA) {
@@ -292,7 +318,7 @@ void write_nor0(uint16_t addr,uint8_t value){
                 memset(nor_info_block, 0xFF, sizeof(nor_info_block));
             }
             fp_step = 6;
-            if(pc1000mode||nc3000mode) reset_nor_status();
+            if(pc1000mode||nc3000mode||tc1000mode) reset_nor_status();
             return;
         }
         else if (fp_type == NOR_CMD::BLOCK_OR_MASS_ERASE) {
@@ -301,12 +327,12 @@ void write_nor0(uint16_t addr,uint8_t value){
                     printf("[nor] wanna erase size 2048, addr=0x%04x, bs=0x%02x\n",addr, ram_io[0x00]);
                     //memset(bank + (addr - (addr % 0x800) - 0x4000), 0xFF, 0x800);
                     memset(&memmap[addr>>13][addr&0x1800],0xff,0x800);
-                }else if(pc1000mode||nc3000mode){
+                }else if(pc1000mode||nc3000mode||tc1000mode){
                     printf("[nor] wanna erase size 4096, addr=0x%04x, bs=0x%02x\n",addr, ram_io[0x00]);
                     memset(&memmap[addr>>13][addr&0x1000],0xff,0x1000);
                 }else assert(false);
                 fp_step = 6;
-                if(pc1000mode||nc3000mode) reset_nor_status();
+                if(pc1000mode||nc3000mode||tc1000mode) reset_nor_status();
                 return;
             }
         } else if (fp_type == NOR_CMD::INFO_OR_BMASS_ERASE) {
@@ -314,7 +340,7 @@ void write_nor0(uint16_t addr,uint8_t value){
                 printf("[nor] WARN: wanna erase infoblock size 512\n");
                 memset(nor_info_block, 0xFF, sizeof(nor_info_block));
                 fp_step = 6;
-                if(pc1000mode||nc3000mode) reset_nor_status();
+                if(pc1000mode||nc3000mode||tc1000mode) reset_nor_status();
                 return;
             }
         }

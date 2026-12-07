@@ -26,7 +26,7 @@ void init_mem(){
 }
 
 static inline uint8_t* get_unmapped_page() {
-	if (nc3000mode) return unmapped_page_float;
+	if (nc3000mode || tc1000mode) return unmapped_page_float;
 	if (nc1020mode || nc2000mode || pc1000mode) return unmapped_page_adbus;
 	assert(false);
 	return unmapped_page_adbus;
@@ -159,7 +159,7 @@ uint8_t* GetBank(uint8_t bank_idx) {
 	bool roa = ram_io[0x0A] & 0x80;
 	
 	assert(!pc1000mode);
-	if (nc3000mode) {
+	if (nc3000mode || tc1000mode) {
 		if (volume_idx != 0) return NULL;
 		if (!roa) return nor_banks[bank_idx % num_nor_pages];
 		if (bank_idx <= 1) return bank_idx == 0 ? ram00 : ram08;
@@ -222,7 +222,7 @@ void SwitchBank_2345(){
 		return; //pc1000mode nerver run to below
 	}
 
-	if (nc1020mode || nc2000mode || nc3000mode) {
+	if (nc1020mode || nc2000mode || nc3000mode || tc1000mode) {
 		uint8_t* bank = GetBank(bank_idx);
 		if (bank == NULL) {
 			uint8_t* unmapped = get_unmapped_page();
@@ -236,7 +236,7 @@ void SwitchBank_2345(){
 
 		bool ramv = nc2k_states.ext_reg[0x25] & 0x80;
 		if (bank_idx == 0 && (volume_idx == 0 || ramv)) {
-			if (nc3000mode) {
+			if (nc3000mode || tc1000mode) {
 				memmap[2] = ram04;
 				memmap[3] = ram06;
 			} else if (nc1020mode || nc2000mode) {
@@ -254,7 +254,7 @@ void SwitchBank_2345(){
 }
 
 uint8_t** GetVolumm(uint8_t volume_idx){
-	if(nc2000mode||nc1020mode||nc3000mode){
+	if(nc2000mode||nc1020mode||nc3000mode||tc1000mode){
 		assert(false);
 	}
 	if(pc1000mode){
@@ -280,7 +280,7 @@ void Switch0x2000(){
 		}
 		return;
 	}
-	if(nc3000mode){
+	if(nc3000mode||tc1000mode){
 		// SPDC1064 p.4 & p.13: $0019 bits 2:0 = RAMS[2:0]
 		static uint8_t* const rams_pages[8] = {
 			ram02, ram02, ram04, ram06, ram08, ram0a, ram0c, ram0e
@@ -301,7 +301,7 @@ void SwitchBbsBios_67(){
 	uint8_t** candidate_for_bbs = NULL;
 	if (pc1000mode) {
 		candidate_for_bbs = GetVolumm(volume_idx);
-	} else if (nc1020mode || nc2000mode || nc3000mode) {
+	} else if (nc1020mode || nc2000mode || nc3000mode || tc1000mode) {
 		candidate_for_bbs = nor_banks;
 	} else assert(false);
 
@@ -320,7 +320,7 @@ void SwitchBbsBios_67(){
 		if (bbs_idx == 1) {
 			memmap[6] = (ram_io[0x0d] & 0x01) ? (nor_banks[0] + 0x6000) : ram04;
 		}
-	} else if (nc1020mode || nc2000mode || nc3000mode) {
+	} else if (nc1020mode || nc2000mode || nc3000mode || tc1000mode) {
 		bool exc = ram_io[0x1A] & 0x80;
 		bool ramv = nc2k_states.ext_reg[0x25] & 0x80;
 		uint8_t* unmapped = get_unmapped_page();
@@ -331,7 +331,7 @@ void SwitchBbsBios_67(){
 		}
 		if (bbs_idx == 1) {
 			if (!exc || volume_idx == 0 || ramv) {
-				if (nc3000mode) memmap[6] = ram06;
+				if (nc3000mode || tc1000mode) memmap[6] = ram06;
 				else if (nc1020mode || nc2000mode) memmap[6] = ram04;
 				else assert(false);
 			} else {
@@ -365,7 +365,7 @@ void SwitchCheck(){
 			//////printf("ill bs %x\n",bs);
 		}
 	}
-	if(nc1020mode||nc2000mode||nc3000mode){  
+	if(nc1020mode||nc2000mode||nc3000mode||tc1000mode){  
 		//assert(bs<0x80);
 		if(bs<0x80 &&bs>=num_nor_pages) {
 			//printf("ill bs %x ; ",bs);

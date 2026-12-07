@@ -73,7 +73,7 @@ export interface VfsFileRecord {
   updatedAt: number;
 }
 
-export type PersistedRomModel = 'nc2000' | 'nc3000' | 'nc1020' | 'nc1020tw' | 'pc1000' | 'tc800';
+export type PersistedRomModel = 'nc2000' | 'nc3000' | 'tc1000' | 'nc1020' | 'nc1020tw' | 'pc1000' | 'tc800';
 
 export interface CustomRomRecord {
   key: string;

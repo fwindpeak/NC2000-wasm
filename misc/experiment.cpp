@@ -11,7 +11,7 @@ static unsigned char *patch_table=nc2k_states.patch_table;
 //only for experiment, no effect unless enabled 'patch_table_experiment'
 void write_0x3e_0x3f_patchtable_helper(int address,int value){ 
     assert(address==0x3e||address==0x3f);
-    assert(nc1020mode||nc2000mode||nc3000mode);
+    assert(nc1020mode||nc2000mode||nc3000mode||tc1000mode);
     if(address==0x3e){
         if(value>=0x10 &&value<=0x1f){
             if(enable_assert_for_wqx_software) assert(value==0x10);
