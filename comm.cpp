@@ -12,6 +12,7 @@ bool nc2000mode = false;
 bool nc3000mode = false;
 bool pc1000mode = false;
 bool nc1020tw_mode =false;
+bool tc800mode = false;
 
 CpuVersion cpu_version = CPU_HANDYPSP;
 CpuLoopVersion cpu_loop_version = CPU_RUN3;
@@ -176,7 +177,7 @@ void init_parameters(){
     //static_multipler=1; //tmp fix for speed and crash
 
     // cpu cycles per second (cpu freq).
-    CYCLES_SECOND = 3686400*(pc1000mode||nc1020mode) + 4915200*(nc2000mode) + 4915200*2*nc3000mode;
+    CYCLES_SECOND = 3686400*(pc1000mode||nc1020mode) + 4915200*(nc2000mode) + 4915200*2*nc3000mode + 51609600*(tc800mode);
     CYCLES_SECOND *= oc_factor;
     CYCLES_MS = CYCLES_SECOND / 1000;
     printf("cycles per second is %d\n",CYCLES_SECOND);

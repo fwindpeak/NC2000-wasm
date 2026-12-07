@@ -21,12 +21,17 @@
 #include <algorithm>
 #include "cpu_loop.h"
 #include "rtc.h"
+#include "tc800/tc800_bridge.h"
 
 extern WqxRom nc2k_rom;
 
 nc2k_states_t nc2k_states;
 
 void save_state(string file_name){
+	if(tc800mode){
+		tc800_save_state(file_name);
+		return;
+	}
 	if(file_name.empty()) file_name=nc2k_rom.statesPath;
 	else file_name+=".state";
 	FILE* file = fopen(file_name.c_str(), "wb");
@@ -51,6 +56,10 @@ void delete_state(string file_name){
 }
 
 void load_state(){
+	if(tc800mode){
+		tc800_load_state();
+		return;
+	}
 	FILE* file = fopen(nc2k_rom.statesPath.c_str(), "rb");
 	if (file == NULL) {
 		printf("states file %s open failed, skip loading!\n", nc2k_rom.statesPath.c_str());
@@ -71,10 +80,14 @@ void load_state(){
 }
 
 void LoadNC2k(){
+	sound_clear_queues();
 	nc2k_states.zero_init();
-	dsp_set_dual_mode(nc2000mode);
-	
 	init_keyitems();
+	if(tc800mode){
+		tc800_load_rom();
+		return;
+	}
+	dsp_set_dual_mode(nc2000mode);
 
 	init_nor();
 	if(pc1000mode||nc1020mode) {
@@ -173,6 +186,10 @@ bool CopyLcdBuffer(uint8_t* buffer){
 }
 
 void RunTimeSlice(uint32_t time_slice) {
+	if(tc800mode){
+		tc800_run_slice(time_slice);
+		return;
+	}
 	uint32_t new_cycles = time_slice * CYCLES_MS;
 
 	if(!fast_forward) {
@@ -200,6 +217,10 @@ void RunTimeSlice(uint32_t time_slice) {
 }
 
 void save_flash(string file){
+	if(tc800mode){
+		tc800_save_flash(file);
+		return;
+	}
 	write_nand0_file(file);
 	write_nand_file(file);
 	SaveNor(file);

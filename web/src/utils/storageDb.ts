@@ -35,10 +35,12 @@ export interface SaveSlotRecord {
   updatedAt: number;
   /** 实际占用字节数（用于 UI 展示） */
   storedBytes: number;
-  /** NOR 闪存完整镜像（512KB 或 1MB） */
+  /** NOR 闪存完整镜像（512KB / 1MB / TC800 2.4MB） */
   nor: Uint8Array;
   /** NAND0 完整镜像（33KB，仅 NC2000/NC3000 系列） */
   nand0?: Uint8Array;
+  /** TC800 Page12 闪存镜像（128KB，仅 TC800） */
+  page12?: Uint8Array;
   /** NAND 稀疏增量块（相对原始干净 ROM） */
   nandDiff?: NandChunkPatch[];
   /** 完整 NAND 总长度（字节） */
@@ -55,7 +57,7 @@ export interface SaveSlotRecord {
 
 export type SaveSlotSummary = Omit<
   SaveSlotRecord,
-  'nor' | 'nand0' | 'nandDiff' | 'nandFull' | 'state'
+  'nor' | 'nand0' | 'page12' | 'nandDiff' | 'nandFull' | 'state'
 > & {
   diffBlockCount: number;
 };
@@ -71,7 +73,7 @@ export interface VfsFileRecord {
   updatedAt: number;
 }
 
-export type PersistedRomModel = 'nc2000' | 'nc3000' | 'nc1020' | 'nc1020tw' | 'pc1000';
+export type PersistedRomModel = 'nc2000' | 'nc3000' | 'nc1020' | 'nc1020tw' | 'pc1000' | 'tc800';
 
 export interface CustomRomRecord {
   key: string;
@@ -82,6 +84,7 @@ export interface CustomRomRecord {
   nor: Uint8Array;
   nand?: Uint8Array;
   nand0?: Uint8Array;
+  page12?: Uint8Array;
   rom?: Uint8Array;
 }
 
@@ -93,6 +96,7 @@ export interface RomBaseFingerprint {
   nandFingerprint?: string;
   baseNor: Uint8Array;
   baseNand0?: Uint8Array;
+  basePage12?: Uint8Array;
 }
 
 let dbPromise: Promise<IDBDatabase> | null = null;
@@ -250,6 +254,7 @@ export function applyNandSparseDiff(
 export function calculateSaveRecordBytes(record: Omit<SaveSlotRecord, 'storedBytes'>): number {
   let total = record.nor.byteLength;
   if (record.nand0) total += record.nand0.byteLength;
+  if (record.page12) total += record.page12.byteLength;
   if (record.state) total += record.state.byteLength;
   if (record.nandFull) total += record.nandFull.byteLength;
   if (record.nandDiff) {
@@ -349,6 +354,7 @@ interface SerializedSaveHeader {
   updatedAt: number;
   norLen: number;
   nand0Len: number;
+  page12Len?: number;
   stateLen: number;
   nandFullLen: number;
   nandTotalSize?: number;
@@ -372,6 +378,7 @@ export function serializeSaveSlot(record: SaveSlotRecord): Uint8Array {
     updatedAt: record.updatedAt,
     norLen: record.nor.byteLength,
     nand0Len: record.nand0?.byteLength || 0,
+    page12Len: record.page12?.byteLength || 0,
     stateLen: record.state?.byteLength || 0,
     nandFullLen: record.nandFull?.byteLength || 0,
     nandTotalSize: record.nandTotalSize,
@@ -381,7 +388,12 @@ export function serializeSaveSlot(record: SaveSlotRecord): Uint8Array {
   };
 
   const headerBytes = new TextEncoder().encode(JSON.stringify(header));
-  let payloadLen = header.norLen + header.nand0Len + header.stateLen + header.nandFullLen;
+  let payloadLen =
+    header.norLen +
+    header.nand0Len +
+    (header.page12Len || 0) +
+    header.stateLen +
+    header.nandFullLen;
   for (const m of diffMeta) payloadLen += m.len;
 
   const totalLen = 4 + 4 + headerBytes.byteLength + payloadLen;
@@ -399,6 +411,10 @@ export function serializeSaveSlot(record: SaveSlotRecord): Uint8Array {
   if (record.nand0) {
     out.set(record.nand0, offset);
     offset += record.nand0.byteLength;
+  }
+  if (record.page12) {
+    out.set(record.page12, offset);
+    offset += record.page12.byteLength;
   }
   if (record.state) {
     out.set(record.state, offset);
@@ -451,6 +467,7 @@ export function deserializeSaveSlot(bytes: Uint8Array, targetRomKey?: string): S
 
   const nor = readSlice(header.norLen);
   const nand0 = header.nand0Len > 0 ? readSlice(header.nand0Len) : undefined;
+  const page12 = header.page12Len && header.page12Len > 0 ? readSlice(header.page12Len) : undefined;
   const state = header.stateLen > 0 ? readSlice(header.stateLen) : undefined;
   const nandFull = header.nandFullLen > 0 ? readSlice(header.nandFullLen) : undefined;
 
@@ -474,6 +491,7 @@ export function deserializeSaveSlot(bytes: Uint8Array, targetRomKey?: string): S
     updatedAt: header.updatedAt || Date.now(),
     nor,
     nand0,
+    page12,
     state,
     nandFull,
     nandDiff,
@@ -632,7 +650,7 @@ export async function getCustomRom(key: string): Promise<CustomRomRecord | undef
   return requestToPromise(tx.objectStore('customRoms').get(key));
 }
 
-export async function listCustomRoms(): Promise<Array<Omit<CustomRomRecord, 'nor' | 'nand' | 'nand0' | 'rom'>>> {
+export async function listCustomRoms(): Promise<Array<Omit<CustomRomRecord, 'nor' | 'nand' | 'nand0' | 'page12' | 'rom'>>> {
   const db = await openStorageDb();
   const tx = db.transaction('customRoms', 'readonly');
   const all = (await requestToPromise(tx.objectStore('customRoms').getAll())) as CustomRomRecord[];

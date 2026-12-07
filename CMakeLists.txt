@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
 project(wqxsim LANGUAGES CXX)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
-set(CMAKE_CXX_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
 
 set(CMAKE_CXX_FLAGS "-O3 -g3 -pthread -DHANDYPSP -Wno-deprecated-declarations")
 set(CMAKE_C_FLAGS ${CMAKE_CXX_FLAGS})
@@ -43,6 +43,10 @@ set(WQXSIM_SOURCES
     misc/experiment.cpp
     rtc.cpp
     timer_ab.cpp
+    tc800/tc800_cpu.cpp
+    tc800/tc800_hw.cpp
+    tc800/tc800_machine.cpp
+    tc800/tc800_bridge.cpp
 )
 
 if(EMSCRIPTEN)

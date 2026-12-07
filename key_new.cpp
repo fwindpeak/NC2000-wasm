@@ -9,6 +9,7 @@
 #include "state.h"
 #include "NekoDriverIO.h"
 #include "nc2000.h"
+#include "tc800/tc800_bridge.h"
 using namespace std;
 extern nc2k_states_t nc2k_states;
 static uint8_t * ext_reg=nc2k_states.ext_reg;
@@ -416,6 +417,84 @@ void init_keyitems(){
     copy_items_deref(items1000, current_items);
   }
 
+  if(tc800mode){
+    static vector<TKeyItem> items_tc800 = {
+      // col 0: shortcuts & power
+      TKeyItem(0, 128, 0, 0, "词库", NULL, NULL, {SDLK_F8}),
+      TKeyItem(0, 129, 1, 0, "网络", NULL, NULL, {SDLK_F11, SDLK_F9}),
+      TKeyItem(0, 130, 2, 0, "英汉", NULL, NULL, {SDLK_F5}),
+      TKeyItem(0, 131, 3, 0, "剑桥", NULL, NULL, {SDLK_F6}),
+      TKeyItem(0, 132, 4, 0, "新华", NULL, NULL, {SDLK_F7}),
+      TKeyItem(0, 133, 5, 0, "时间", NULL, NULL, {SDLK_F10}),
+      TKeyItem(0, 134, 6, 0, "报时", NULL, NULL, {SDLK_QUOTE}),
+      TKeyItem(0, 135, 7, 0, "ON/OFF", NULL, NULL, {SDLK_F12}),
+      // col 1: F1..F4, 1..4
+      TKeyItem(0, 28, 0, 1, "F1", NULL, NULL, {SDLK_F1}),
+      TKeyItem(0, 29, 1, 1, "F2", NULL, NULL, {SDLK_F2, SDLK_BACKSPACE}),
+      TKeyItem(0, 30, 2, 1, "F3", NULL, NULL, {SDLK_F3}),
+      TKeyItem(0, 31, 3, 1, "F4", NULL, NULL, {SDLK_F4}),
+      TKeyItem(0, '1', 4, 1, "1", NULL, NULL, {SDLK_1, SDLK_KP_1}),
+      TKeyItem(0, '2', 5, 1, "2", NULL, NULL, {SDLK_2, SDLK_KP_2}),
+      TKeyItem(0, '3', 6, 1, "3", NULL, NULL, {SDLK_3, SDLK_KP_3}),
+      TKeyItem(0, '4', 7, 1, "4", NULL, NULL, {SDLK_4, SDLK_KP_4}),
+      // col 2: 5..0, Q, W
+      TKeyItem(0, '5', 0, 2, "5", NULL, NULL, {SDLK_5, SDLK_KP_5}),
+      TKeyItem(0, '6', 1, 2, "6", NULL, NULL, {SDLK_6, SDLK_KP_6}),
+      TKeyItem(0, '7', 2, 2, "7", NULL, NULL, {SDLK_7, SDLK_KP_7}),
+      TKeyItem(0, '8', 3, 2, "8", NULL, NULL, {SDLK_8, SDLK_KP_8}),
+      TKeyItem(0, '9', 4, 2, "9", NULL, NULL, {SDLK_9, SDLK_KP_9}),
+      TKeyItem(0, '0', 5, 2, "0", NULL, NULL, {SDLK_0, SDLK_KP_0}),
+      TKeyItem(0, 'q', 6, 2, "Q", NULL, NULL, {SDLK_q}),
+      TKeyItem(0, 'w', 7, 2, "W", NULL, NULL, {SDLK_w}),
+      // col 3: E..P
+      TKeyItem(0, 'e', 0, 3, "E", NULL, NULL, {SDLK_e}),
+      TKeyItem(0, 'r', 1, 3, "R", NULL, NULL, {SDLK_r}),
+      TKeyItem(0, 't', 2, 3, "T", NULL, NULL, {SDLK_t}),
+      TKeyItem(0, 'y', 3, 3, "Y", NULL, NULL, {SDLK_y}),
+      TKeyItem(0, 'u', 4, 3, "U", NULL, NULL, {SDLK_u}),
+      TKeyItem(0, 'i', 5, 3, "I", NULL, NULL, {SDLK_i}),
+      TKeyItem(0, 'o', 6, 3, "O", NULL, NULL, {SDLK_o}),
+      TKeyItem(0, 'p', 7, 3, "P", NULL, NULL, {SDLK_p}),
+      // col 4: A..K
+      TKeyItem(0, 'a', 0, 4, "A", NULL, NULL, {SDLK_a}),
+      TKeyItem(0, 's', 1, 4, "S", NULL, NULL, {SDLK_s}),
+      TKeyItem(0, 'd', 2, 4, "D", NULL, NULL, {SDLK_d}),
+      TKeyItem(0, 'f', 3, 4, "F", NULL, NULL, {SDLK_f}),
+      TKeyItem(0, 'g', 4, 4, "G", NULL, NULL, {SDLK_g}),
+      TKeyItem(0, 'h', 5, 4, "H", NULL, NULL, {SDLK_h}),
+      TKeyItem(0, 'j', 6, 4, "J", NULL, NULL, {SDLK_j}),
+      TKeyItem(0, 'k', 7, 4, "K", NULL, NULL, {SDLK_k}),
+      // col 5: L, ., Z..N
+      TKeyItem(0, 'l', 0, 5, "L", NULL, NULL, {SDLK_l}),
+      TKeyItem(0, '.', 1, 5, ".", NULL, NULL, {SDLK_PERIOD, SDLK_KP_PERIOD}),
+      TKeyItem(0, 'z', 2, 5, "Z", NULL, NULL, {SDLK_z}),
+      TKeyItem(0, 'x', 3, 5, "X", NULL, NULL, {SDLK_x}),
+      TKeyItem(0, 'c', 4, 5, "C", NULL, NULL, {SDLK_c}),
+      TKeyItem(0, 'v', 5, 5, "V", NULL, NULL, {SDLK_v}),
+      TKeyItem(0, 'b', 6, 5, "B", NULL, NULL, {SDLK_b}),
+      TKeyItem(0, 'n', 7, 5, "N", NULL, NULL, {SDLK_n}),
+      // col 6: M, -, modifiers, ESC, SPACE
+      TKeyItem(0, 'm', 0, 6, "M", NULL, NULL, {SDLK_m}),
+      TKeyItem(0, '-', 1, 6, "-", NULL, NULL, {SDLK_MINUS, SDLK_KP_MINUS}),
+      TKeyItem(0, 16,  2, 6, "中英数", NULL, NULL, {SDLK_RIGHTBRACKET}),
+      TKeyItem(0, 17,  3, 6, "输入法", NULL, NULL, {SDLK_BACKSLASH}),
+      TKeyItem(0, 18,  4, 6, "发音", NULL, NULL, {SDLK_SEMICOLON}),
+      TKeyItem(0, 26,  5, 6, "符号", NULL, NULL, {SDLK_EQUALS}),
+      TKeyItem(0, 27,  6, 6, "跳出", NULL, NULL, {SDLK_ESCAPE}),
+      TKeyItem(0, 32,  7, 6, "空格", NULL, NULL, {SDLK_SPACE}),
+      // col 7: ENTER, arrows, PGUP/PGDN, HELP
+      TKeyItem(0, 13,  0, 7, "输入", NULL, NULL, {SDLK_RETURN, SDLK_KP_ENTER}),
+      TKeyItem(0, 20,  1, 7, "上", NULL, NULL, {SDLK_UP}),
+      TKeyItem(0, 21,  2, 7, "下", NULL, NULL, {SDLK_DOWN}),
+      TKeyItem(0, 23,  3, 7, "左", NULL, NULL, {SDLK_LEFT}),
+      TKeyItem(0, 22,  4, 7, "右", NULL, NULL, {SDLK_RIGHT}),
+      TKeyItem(0, 19,  5, 7, "上翻页", NULL, NULL, {SDLK_COMMA, SDLK_PAGEUP}),
+      TKeyItem(0, 14,  6, 7, "下翻页", NULL, NULL, {SDLK_SLASH, SDLK_PAGEDOWN}),
+      TKeyItem(0, 25,  7, 7, "求助", NULL, NULL, {SDLK_LEFTBRACKET}),
+    };
+    current_items = items_tc800;
+  }
+
   for (int i=0; i<current_items.size(); i++) {
       assert(current_items[i].code_y>=0);
       assert(current_items[i].code_x>=0);
@@ -433,6 +512,10 @@ pair<int,int> map_key_wayback(int32_t sym){
 }
 
 void SetKeyWayback(int code_y,int code_x, bool down_or_up){
+  if(tc800mode){
+    tc800_set_key_matrix(code_y, code_x, down_or_up);
+    return;
+  }
   if(pc1000mode){
     //todo: hotkey wake up
   }
@@ -461,7 +544,8 @@ void handle_key_wayback(signed int sym, bool key_down){
         }
         if(sym==SDLK_F12 && shift_down&& ctrl_down){ // shift+ctrl+F12 triggers reset button
             if(key_down==1){
-              nc2k_cold_reset();
+              if(tc800mode) tc800_cold_reset();
+              else nc2k_cold_reset();
             }
             return;
         }

@@ -6,6 +6,7 @@
 #include "lcdstripe/lcdpainter.h"
 #include "cpu_loop.h"
 #include "state.h"
+#include "tc800/tc800_bridge.h"
 #include <algorithm>
 #include <cmath>
 #ifdef __EMSCRIPTEN__
@@ -36,7 +37,9 @@ static float lcd_stage1[LCD_PIXELS];
 static float lcd_stage2[LCD_PIXELS];
 static float lcd_stage3[LCD_PIXELS];
 static uint8_t lcd_prev_raw_buf[SCREEN_WIDTH * SCREEN_HEIGHT / 8 * 2];
+static uint8_t lcd_prev_tc800_gray[LCD_PIXELS];
 static bool lcd_prev_grey_mode = false;
+static bool lcd_prev_tc800_mode = false;
 static bool lcd_filter_initialized = false;
 static bool lcd_filter_settled = false;
 static double lcd_prev_effective_contrast = 0.0;
@@ -283,7 +286,9 @@ void Render(u64_t tick) {
   unsigned char &lcden = nc2k_states.lcden;
   unsigned char &lcdon = nc2k_states.lcdon;
   bool lcd_on = true;
-  if(nc2000mode||nc1020mode||nc3000mode||pc1000mode){
+  if(tc800mode){
+    lcd_on = tc800_is_lcd_on();
+  }else if(nc2000mode||nc1020mode||nc3000mode||pc1000mode){
     uint8_t* ram_io=nc2k_states.ram_io;
     if(nc2000mode) lcd_on = (lcden && lcdon); //pin31 is lcden, nc2000 connects it, nc1020 doesn't connect it
     else lcd_on = lcdon; // SPDC1064 changed $0B b1 from LCDEN to FMEN
@@ -296,8 +301,11 @@ void Render(u64_t tick) {
   }
   lcd_last_on_state = lcd_on;
 
+  const uint8_t* tc800_rgba = nullptr;
   if (console_on){
     draw_console();
+  }else if(tc800mode){
+    tc800_rgba = lcd_on ? tc800_get_frame_rgba() : nullptr;
   }else if(!lcd_on) {
     memset(lcd_buf, 0, sizeof(lcd_buf));
   }else{
@@ -327,21 +335,41 @@ void Render(u64_t tick) {
   unsigned char shadows[4];
   compute_lcd_luma_levels(effective_contrast, has_gap, colors, shadows, lcd_stripe_alpha_scale);
 
-  const bool is_grey_mode = (get_lcd_segment_size() == SCREEN_WIDTH * 2);
+  const bool is_grey_mode = !tc800mode && (get_lcd_segment_size() == SCREEN_WIDTH * 2);
   const size_t buf_bytes = (!console_on && is_grey_mode)
       ? (SCREEN_WIDTH * SCREEN_HEIGHT / 4)
       : (SCREEN_WIDTH * SCREEN_HEIGHT / 8);
 
   // Step the 1000Hz 3rd-order physical STN LCD luminance filter
   if (do_step && !console_on) {
-    const bool same_raw = lcd_filter_initialized &&
-        (is_grey_mode == lcd_prev_grey_mode) &&
-        (memcmp(lcd_buf, lcd_prev_raw_buf, buf_bytes) == 0);
+    bool same_raw = false;
+    if (tc800mode) {
+      static uint8_t cur_tc800_gray[LCD_PIXELS];
+      if (tc800_rgba) {
+        for (int pos = 0; pos < LCD_PIXELS; ++pos) {
+          cur_tc800_gray[pos] = tc800_rgba[pos * 4];
+        }
+      } else {
+        memset(cur_tc800_gray, 255, sizeof(cur_tc800_gray));
+      }
+      same_raw = lcd_filter_initialized && lcd_prev_tc800_mode &&
+                 (memcmp(cur_tc800_gray, lcd_prev_tc800_gray, sizeof(cur_tc800_gray)) == 0);
+      if (!same_raw) {
+        memcpy(lcd_prev_tc800_gray, cur_tc800_gray, sizeof(cur_tc800_gray));
+        lcd_prev_tc800_mode = true;
+        lcd_filter_settled = false;
+      }
+    } else {
+      same_raw = lcd_filter_initialized && !lcd_prev_tc800_mode &&
+          (is_grey_mode == lcd_prev_grey_mode) &&
+          (memcmp(lcd_buf, lcd_prev_raw_buf, buf_bytes) == 0);
 
-    if (!same_raw) {
-      memcpy(lcd_prev_raw_buf, lcd_buf, buf_bytes);
-      lcd_prev_grey_mode = is_grey_mode;
-      lcd_filter_settled = false;
+      if (!same_raw) {
+        memcpy(lcd_prev_raw_buf, lcd_buf, buf_bytes);
+        lcd_prev_grey_mode = is_grey_mode;
+        lcd_prev_tc800_mode = false;
+        lcd_filter_settled = false;
+      }
     }
 
     const bool snap = !enable_lcd_latency_effect || lcd_snap_next_frame || !lcd_filter_initialized;
@@ -357,7 +385,27 @@ void Render(u64_t tick) {
       const float alpha = snap ? 1.0f : (float)(1.0 - std::exp(-(double)dt_ms / stage_tau));
 
       float max_err = 0.0f;
-      if (!is_grey_mode) {
+      if (tc800mode) {
+        const float span = c3 - c0;
+        for (int pos = 0; pos < LCD_PIXELS; ++pos) {
+          float darkness = (255.0f - (float)lcd_prev_tc800_gray[pos]) / 255.0f;
+          float target = c0 + span * darkness;
+          if (snap) {
+            lcd_stage1[pos] = target;
+            lcd_stage2[pos] = target;
+            lcd_stage3[pos] = target;
+          } else {
+            float s1 = lcd_stage1[pos] + (target - lcd_stage1[pos]) * alpha;
+            float s2 = lcd_stage2[pos] + (s1 - lcd_stage2[pos]) * alpha;
+            float s3 = lcd_stage3[pos] + (s2 - lcd_stage3[pos]) * alpha;
+            lcd_stage1[pos] = s1;
+            lcd_stage2[pos] = s2;
+            lcd_stage3[pos] = s3;
+            float err = std::abs(target - s3);
+            if (err > max_err) max_err = err;
+          }
+        }
+      } else if (!is_grey_mode) {
         for (int i = 0; i < SCREEN_WIDTH * SCREEN_HEIGHT / 8; ++i) {
           uint8_t byte = lcd_buf[i];
           int base = i * 8;
@@ -410,7 +458,16 @@ void Render(u64_t tick) {
       if (snap || (same_raw && max_err < 0.08f)) {
         if (!snap) {
           // Snap tiny residual tail so settled screen is exact
-          if (!is_grey_mode) {
+          if (tc800mode) {
+            const float span = c3 - c0;
+            for (int pos = 0; pos < LCD_PIXELS; ++pos) {
+              float darkness = (255.0f - (float)lcd_prev_tc800_gray[pos]) / 255.0f;
+              float target = c0 + span * darkness;
+              lcd_stage1[pos] = target;
+              lcd_stage2[pos] = target;
+              lcd_stage3[pos] = target;
+            }
+          } else if (!is_grey_mode) {
             for (int i = 0; i < SCREEN_WIDTH * SCREEN_HEIGHT / 8; ++i) {
               uint8_t byte = lcd_buf[i];
               int base = i * 8;
@@ -451,7 +508,12 @@ void Render(u64_t tick) {
 
   // Update column-0 side icons for lcdview
   if (!console_on) {
-    if (!is_grey_mode) {
+    if (tc800mode) {
+      const uint8_t* aux = tc800_get_aux_lcd();
+      for (int r = 0; r < SCREEN_HEIGHT; ++r) {
+        lcdview->setPixel(0, r, (lcd_on && aux && aux[r]) ? 3 : 0);
+      }
+    } else if (!is_grey_mode) {
       for (int r = 0; r < SCREEN_HEIGHT; ++r) {
         bool pixel = (lcd_buf[r * 20] & 0x80) != 0;
         lcdview->setPixel(0, r, pixel ? 3 : 0);

@@ -47,6 +47,11 @@ dsp
 */
 
 static deque<signed short> sound_stream_dsp_host;
+static deque<signed short> sound_stream_tc800_host;
+static double g_tc800_phase = 0.0;
+static float g_tc800_s0 = 0.0f;
+static float g_tc800_s1 = 0.0f;
+static const double g_tc800_ratio = 48000.0 / (double)BEEPER_AUDIO_HZ;
 /*
 static long long last_audio_queue_check_time=0;
 static long long last_audio_queue_increase_time=0;
@@ -158,6 +163,34 @@ void sound_push_dsp_samples(const int16_t* samples, int count) {
     if (g_audio_device) SDL_UnlockAudioDevice(g_audio_device);
 }
 
+void sound_push_tc800_samples(const int16_t* samples_48k, int count) {
+    if (count <= 0) return;
+    if (g_audio_device) SDL_LockAudioDevice(g_audio_device);
+    constexpr size_t kTc800MaxQueue = 9600; // 200ms @ 48kHz
+    for (int i = 0; i < count; ++i) {
+        if (sound_stream_tc800_host.size() >= kTc800MaxQueue) {
+            sound_stream_tc800_host.pop_front();
+        }
+        sound_stream_tc800_host.push_back(samples_48k[i]);
+    }
+    if (g_audio_device) SDL_UnlockAudioDevice(g_audio_device);
+}
+
+void sound_clear_queues() {
+    if (g_audio_device) SDL_LockAudioDevice(g_audio_device);
+    sound_stream_beeper.clear();
+    sound_stream_dsp_host.clear();
+    sound_stream_tc800_host.clear();
+    g_dsp_phase = 0.0;
+    g_dsp_s0 = 0.0f;
+    g_dsp_s1 = 0.0f;
+    g_dsp_buffering = true;
+    g_tc800_phase = 0.0;
+    g_tc800_s0 = 0.0f;
+    g_tc800_s1 = 0.0f;
+    if (g_audio_device) SDL_UnlockAudioDevice(g_audio_device);
+}
+
 // Single audio mixing callback: pulls beeper (44100 Hz) and DSP (8 kHz), resamples DSP, mixes, clamps.
 static void audio_mix_cb(void* userdata, Uint8* stream, int len_bytes) {
     // We open the device as AUDIO_S16LSB mono
@@ -166,6 +199,30 @@ static void audio_mix_cb(void* userdata, Uint8* stream, int len_bytes) {
 
     // Clear output
     SDL_memset(stream, 0, len_bytes);
+    if (tc800mode) {
+        for (int i = 0; i < frames; ++i) {
+            g_tc800_phase += g_tc800_ratio;
+            while (g_tc800_phase >= 1.0) {
+                g_tc800_phase -= 1.0;
+                g_tc800_s0 = g_tc800_s1;
+                if (!sound_stream_tc800_host.empty()) {
+                    g_tc800_s1 = (float)sound_stream_tc800_host.front();
+                    sound_stream_tc800_host.pop_front();
+                } else {
+                    g_tc800_s1 *= 0.92f;
+                    if (std::fabs(g_tc800_s0) < 1.0f && std::fabs(g_tc800_s1) < 1.0f) {
+                        g_tc800_s0 = 0.0f;
+                        g_tc800_s1 = 0.0f;
+                        g_tc800_phase = 0.0;
+                        break;
+                    }
+                }
+            }
+            float sample = g_tc800_s0 + (g_tc800_s1 - g_tc800_s0) * (float)g_tc800_phase;
+            out[i] = clamp_s16((int)(sample * speaker_volume));
+        }
+        return;
+    }
     static int last_beeper_sample=0;
 
     // Update adaptive DSP resample scale once per callback based on host queue level.

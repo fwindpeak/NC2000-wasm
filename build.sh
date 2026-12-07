@@ -43,6 +43,11 @@ em++ \
     misc/experiment.cpp \
     rtc.cpp \
     timer_ab.cpp \
+    tc800/tc800_cpu.cpp \
+    tc800/tc800_hw.cpp \
+    tc800/tc800_machine.cpp \
+    tc800/tc800_bridge.cpp \
+    -std=c++17 \
     -I. \
     -O3 \
     -DHANDYPSP \

@@ -23,6 +23,7 @@ extern "C" {
 #include "settings.h"
 #include "misc/convert.h"
 #include "rtc.h"
+#include "tc800/tc800_bridge.h"
 
 extern nc2k_states_t nc2k_states;
 extern CPUInterface *cpu;
@@ -227,12 +228,14 @@ string translate_cmd_alias(string name){
 	if(name=="l1t"||name=="l1tw") name="load_nc1020tw";
 	if(name=="l2") name="load_nc2000";
 	if(name=="l3") name="load_nc3000";
+	if(name=="l4"||name=="lt") name="load_tc800";
 
 	if(name=="ls0") name="load_state_pc1000";
 	if(name=="ls1") name="load_state_nc1020";
 	if(name=="ls1t"||name=="ls1tw") name="load_state_nc1020tw";
 	if(name=="ls2") name="load_state_nc2000";
 	if(name=="ls3") name="load_state_nc3000";
+	if(name=="ls4"||name=="lst") name="load_state_tc800";
 	if(name=="ps") name="power_save";
 	return name;
 }
@@ -258,11 +261,19 @@ void handle_cmd(string str){
 		return;
 	}
 	if(cmds[0]=="warm_reset"){
+		if(tc800mode){
+			tc800_warm_reset();
+			return;
+		}
 		set_warm_reset_flag();
 		nc2k_warm_reset();
 		return;
 	}
 	if(cmds[0]=="cold_reset"){
+		if(tc800mode){
+			tc800_cold_reset();
+			return;
+		}
 		nc2k_cold_reset();
 		return;
 	}
@@ -285,7 +296,7 @@ void handle_cmd(string str){
 		cmds[0]="load_"+cmds[0];
 	}
 
-	if(cmds[0]=="load_nc2000"||cmds[0]=="load_nc3000"||cmds[0]=="load_nc1020"||cmds[0]=="load_nc1020tw"||cmds[0]=="load_pc1000") {
+	if(cmds[0]=="load_nc2000"||cmds[0]=="load_nc3000"||cmds[0]=="load_nc1020"||cmds[0]=="load_nc1020tw"||cmds[0]=="load_pc1000"||cmds[0]=="load_tc800") {
 		if(cmds.size()>1){
 			if(!fileExists(cmds[1]+".nor")) { //basic typo check, if nor file not exist, don't even try to load
 				printf("file %s.nor not exist, cannot load\n",cmds[1].c_str());
@@ -302,7 +313,7 @@ void handle_cmd(string str){
 
 		extern WqxRom nc2k_rom;
 		nc2k_rom.clear();
-		nc2000mode=nc3000mode=nc1020mode=nc1020tw_mode=pc1000mode=false;
+		nc2000mode=nc3000mode=nc1020mode=nc1020tw_mode=pc1000mode=tc800mode=false;
 		
 		enable_load_state=is_load_state_cmd;
 
@@ -311,6 +322,7 @@ void handle_cmd(string str){
 		if(cmds[0]=="load_nc1020"||cmds[0]=="load_nc1020tw") nc1020mode=true;
 		if(cmds[0]=="load_nc1020tw") nc1020tw_mode=true;
 		if(cmds[0]=="load_pc1000") pc1000mode=true;
+		if(cmds[0]=="load_tc800") tc800mode=true;
 
 		init_parameters();
 		handle_rom();
@@ -753,6 +765,9 @@ void handle_cmd(string str){
 		}
 		if(nc1020mode){
 			sync_time_1020();
+		}
+		if(tc800mode){
+			tc800_sync_time();
 		}
 		return ;
 	}

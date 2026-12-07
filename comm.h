@@ -42,12 +42,14 @@ struct WqxRom {
     std::string norFlashPath;
     std::string nandFlashPath;
     std::string nand0Path;
+    std::string page12Path;
     std::string statesPath;
     void clear(){
         romPath.clear();
         norFlashPath.clear();
         nandFlashPath.clear();
         nand0Path.clear();
+        page12Path.clear();
         statesPath.clear();
     }
 };
@@ -87,6 +89,7 @@ extern bool nc2000mode;
 extern bool nc3000mode;
 extern bool pc1000mode;
 extern bool nc1020tw_mode;
+extern bool tc800mode;
 
 extern CpuVersion cpu_version;
 extern CpuLoopVersion cpu_loop_version;
@@ -341,6 +344,7 @@ inline string get_str_of_mode(){
     if(nc2000mode) return "NC2000";
     if(nc3000mode) return "NC3000";
     if(pc1000mode) return "PC1000";
+    if(tc800mode) return "TC800";
     return "";
 }
 

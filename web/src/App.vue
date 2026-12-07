@@ -8,6 +8,7 @@ import FileManager from '@/components/FileManager.vue';
 import SaveManager from '@/components/SaveManager.vue';
 import RomUploader, { type CustomRomPayload } from '@/components/RomUploader.vue';
 import { encodeCommandForWqx } from '@/utils/gbk';
+import { parseLavadeviceArchive } from '@/utils/lavadevice';
 import {
   downloadAssetsWithProgress,
   formatBytes,
@@ -163,6 +164,17 @@ const romConfigs = reactive<Record<string, RomConfig>>({
       { url: 'roms/nc3000.nor', vfsPath: '/roms/nc3000.nor', size: 1048576 },
       { url: 'roms/nc3000.nand0', vfsPath: '/roms/nc3000.nand0', size: 33792 },
       { url: 'roms/nc3000.nand.gz', vfsPath: '/roms/nc3000.nand', size: 43352985 },
+    ],
+  },
+  tc800: {
+    name: 'TC800 · 内核 1.6（16灰阶）',
+    tag: 'TC800',
+    sizeLabel: '22.8 MB',
+    args: ['--tc800', '--rom', 'roms/tc800'],
+    files: [
+      { url: 'roms/tc800.nor.gz', vfsPath: '/roms/tc800.nor', size: 1028001 },
+      { url: 'roms/tc800.nand.gz', vfsPath: '/roms/tc800.nand', size: 22920959 },
+      { url: 'roms/tc800.page12.gz', vfsPath: '/roms/tc800.page12', size: 4258 },
     ],
   },
 });
@@ -382,6 +394,7 @@ const wasmInstance = shallowRef<any>(null);
 
 const currentRomName = computed(() => romConfigs[activeRomKey.value]?.name || romConfigs[currentRom.value]?.name || '未知 ROM');
 const currentRomTag = computed(() => romConfigs[activeRomKey.value]?.tag || activeRomKey.value.toUpperCase().slice(0, 8));
+const activeRomModel = computed(() => parseRomDescriptor(activeRomKey.value).model);
 const isRunning = computed(() => hasBootedMain.value && !loadState.active && !showSpinner.value);
 
 const formattedProgressBytes = computed(() => {
@@ -931,6 +944,7 @@ interface RomDescriptor {
   romPath: string;
   vfsPrefix: string;
   hasNand: boolean;
+  hasPage12: boolean;
 }
 
 function parseRomDescriptor(romKey: string): RomDescriptor {
@@ -944,6 +958,7 @@ function parseRomDescriptor(romKey: string): RomDescriptor {
     else if (arg === '--nc1020') model = 'nc1020';
     else if (arg === '--nc1020tw') model = 'nc1020tw';
     else if (arg === '--pc1000') model = 'pc1000';
+    else if (arg === '--tc800') model = 'tc800';
     else if (arg === '--rom' && i + 1 < args.length) {
       romPath = args[++i] ?? romPath;
     }
@@ -953,7 +968,8 @@ function parseRomDescriptor(romKey: string): RomDescriptor {
     model,
     romPath,
     vfsPrefix,
-    hasNand: model === 'nc2000' || model === 'nc3000',
+    hasNand: model === 'nc2000' || model === 'nc3000' || model === 'tc800',
+    hasPage12: model === 'tc800',
   };
 }
 
@@ -1012,15 +1028,16 @@ function hasStateFileInVfs(romKey: string): boolean {
   return hasVfsFile(wasmInstance.value.FS, `${vfsPrefix}.state`);
 }
 
-/** 记录某个 ROM 的原始干净基准（NOR/NAND0 + 16KB 块哈希表，不常驻 33~66MB NAND 副本） */
+/** 记录某个 ROM 的原始干净基准（NOR/NAND0/Page12 + 16KB 块哈希表，不常驻 33~66MB NAND 副本） */
 function registerRomBaseMeta(
   romKey: string,
-  files: { nor: Uint8Array; nand0?: Uint8Array; nand?: Uint8Array }
+  files: { nor: Uint8Array; nand0?: Uint8Array; page12?: Uint8Array; nand?: Uint8Array }
 ) {
   const meta: RomBaseFingerprint = {
     nandChunkSize: NAND_DIFF_CHUNK_SIZE,
     baseNor: cloneBytes(files.nor),
     baseNand0: files.nand0 ? cloneBytes(files.nand0) : undefined,
+    basePage12: files.page12 ? cloneBytes(files.page12) : undefined,
   };
   if (files.nand) {
     const { hashes, fingerprint } = computeNandBaseHashes(files.nand, NAND_DIFF_CHUNK_SIZE);
@@ -1033,11 +1050,15 @@ function registerRomBaseMeta(
 
 /** 将一条 SaveSlotRecord 应用到当前已处于原始状态的 VFS ROM 文件上 */
 function applySaveRecordToPristineVfs(FS: any, romKey: string, save: SaveSlotRecord): { hasState: boolean } {
-  const { vfsPrefix, hasNand } = parseRomDescriptor(romKey);
+  const { vfsPrefix, hasNand, hasPage12 } = parseRomDescriptor(romKey);
   const baseMeta = romBaseMetaMap.get(romKey);
 
   FS.mkdirTree('/roms');
   FS.writeFile(`${vfsPrefix}.nor`, save.nor);
+
+  if (hasPage12 && save.page12) {
+    FS.writeFile(`${vfsPrefix}.page12`, save.page12);
+  }
 
   if (hasNand) {
     if (save.nand0) {
@@ -1077,7 +1098,7 @@ async function restorePristineRomToVfs(romKey: string): Promise<void> {
   const romConfig = romConfigs[romKey];
   if (!romConfig) throw new Error('未找到对应的 ROM 配置');
 
-  const { vfsPrefix, hasNand } = parseRomDescriptor(romKey);
+  const { vfsPrefix, hasNand, hasPage12 } = parseRomDescriptor(romKey);
   const baseMeta = romBaseMetaMap.get(romKey);
 
   FS.mkdirTree('/roms');
@@ -1087,6 +1108,9 @@ async function restorePristineRomToVfs(romKey: string): Promise<void> {
   if (hasNand && baseMeta?.baseNand0) {
     FS.writeFile(`${vfsPrefix}.nand0`, baseMeta.baseNand0);
   }
+  if (hasPage12 && baseMeta?.basePage12) {
+    FS.writeFile(`${vfsPrefix}.page12`, baseMeta.basePage12);
+  }
 
   if (hasNand) {
     if (romConfig.isCustom) {
@@ -1094,12 +1118,15 @@ async function restorePristineRomToVfs(romKey: string): Promise<void> {
       if (custom?.nand) {
         FS.writeFile(`${vfsPrefix}.nand`, custom.nand);
         if (custom.nand0) FS.writeFile(`${vfsPrefix}.nand0`, custom.nand0);
+        if (custom.page12) FS.writeFile(`${vfsPrefix}.page12`, custom.page12);
         FS.writeFile(`${vfsPrefix}.nor`, custom.nor);
       }
     } else {
-      const nandSpec = romConfig.files.find((f) => f.vfsPath.endsWith('.nand'));
-      if (nandSpec && nandSpec.url) {
-        const loaded = await downloadAssetsWithProgress([nandSpec]);
+      const restoreSpecs = romConfig.files.filter(
+        (f) => f.vfsPath.endsWith('.nand') || (hasPage12 && !baseMeta?.basePage12 && f.vfsPath.endsWith('.page12'))
+      );
+      if (restoreSpecs.length > 0 && restoreSpecs.every((s) => Boolean(s.url))) {
+        const loaded = await downloadAssetsWithProgress(restoreSpecs);
         writeFilesToVfs(FS, loaded);
       }
     }
@@ -1138,7 +1165,7 @@ async function persistVfsSnapshotToDb(options: {
   }
   const FS = wasmInstance.value.FS;
   const { romKey, slotId, name, kind, includeState } = options;
-  const { vfsPrefix, hasNand } = parseRomDescriptor(romKey);
+  const { vfsPrefix, hasNand, hasPage12 } = parseRomDescriptor(romKey);
 
   if (!hasVfsFile(FS, `${vfsPrefix}.nor`)) {
     throw new Error('未找到当前 ROM 的 NOR 闪存文件');
@@ -1146,11 +1173,16 @@ async function persistVfsSnapshotToDb(options: {
 
   const nor = cloneBytes(FS.readFile(`${vfsPrefix}.nor`) as Uint8Array);
   let nand0: Uint8Array | undefined;
+  let page12: Uint8Array | undefined;
   let nandDiff: SaveSlotRecord['nandDiff'];
   let nandTotalSize: number | undefined;
   let nandChunkSize: number | undefined;
   let nandBaseFingerprint: string | undefined;
   let nandFull: Uint8Array | undefined;
+
+  if (hasPage12 && hasVfsFile(FS, `${vfsPrefix}.page12`)) {
+    page12 = cloneBytes(FS.readFile(`${vfsPrefix}.page12`) as Uint8Array);
+  }
 
   if (hasNand) {
     if (hasVfsFile(FS, `${vfsPrefix}.nand0`)) {
@@ -1193,6 +1225,7 @@ async function persistVfsSnapshotToDb(options: {
     updatedAt: Date.now(),
     nor,
     nand0,
+    page12,
     nandDiff,
     nandTotalSize,
     nandChunkSize,
@@ -1565,9 +1598,14 @@ async function ensureRomLoaded(romKey: string, canCancel: boolean): Promise<bool
     const { vfsPrefix } = parseRomDescriptor(romKey);
     FS.mkdirTree('/roms');
     FS.writeFile(`${vfsPrefix}.nor`, custom.nor);
-    if (custom.nand && custom.nand0) {
+    if (custom.nand) {
       FS.writeFile(`${vfsPrefix}.nand`, custom.nand);
+    }
+    if (custom.nand0) {
       FS.writeFile(`${vfsPrefix}.nand0`, custom.nand0);
+    }
+    if (custom.page12) {
+      FS.writeFile(`${vfsPrefix}.page12`, custom.page12);
     }
     if (custom.rom) {
       FS.writeFile(`${vfsPrefix}.rom`, custom.rom);
@@ -1575,6 +1613,7 @@ async function ensureRomLoaded(romKey: string, canCancel: boolean): Promise<bool
     registerRomBaseMeta(romKey, {
       nor: custom.nor,
       nand0: custom.nand0,
+      page12: custom.page12,
       nand: custom.nand,
     });
     await hydrateAutoSaveIntoVfs(romKey);
@@ -1634,11 +1673,13 @@ async function ensureRomLoaded(romKey: string, canCancel: boolean): Promise<bool
     // 记录原始基准哈希，再尝试从 IndexedDB 恢复该 ROM 的自动存档
     const norFile = loadedFiles.find((f) => f.path.endsWith('.nor'));
     const nand0File = loadedFiles.find((f) => f.path.endsWith('.nand0'));
+    const page12File = loadedFiles.find((f) => f.path.endsWith('.page12'));
     const nandFile = loadedFiles.find((f) => f.path.endsWith('.nand'));
     if (norFile) {
       registerRomBaseMeta(romKey, {
         nor: norFile.data,
         nand0: nand0File?.data,
+        page12: page12File?.data,
         nand: nandFile?.data,
       });
     }
@@ -1772,6 +1813,7 @@ function buildReloadCommand(args: string[], withState = false): string {
     else if (arg === '--nc1020') model = 'nc1020';
     else if (arg === '--nc1020tw') model = 'nc1020tw';
     else if (arg === '--pc1000') model = 'pc1000';
+    else if (arg === '--tc800') model = 'tc800';
     else if (arg === '--rom' && i + 1 < args.length) {
       romPath = args[++i] ?? '';
     }
@@ -1837,64 +1879,110 @@ async function handleCustomRomLoad(payload: CustomRomPayload) {
       activeDownloadController = null;
     }
 
-    const modelLabel = payload.model.toUpperCase();
-    romStatusText.value = `正在写入并持久化自定义 ${modelLabel} ROM: ${payload.name}...`;
-    const FS = wasmInstance.value.FS;
-    const romKey = `custom_${payload.model}_${Date.now()}`;
-    const vfsBase = `/roms/${romKey}`;
-    const files: AssetFileSpec[] = [];
-    let totalSize = payload.nor.size;
-
-    FS.mkdirTree('/roms');
-    const norBytes = new Uint8Array(await payload.nor.arrayBuffer());
-    FS.writeFile(`${vfsBase}.nor`, norBytes);
-    files.push({ url: '', vfsPath: `${vfsBase}.nor`, size: payload.nor.size });
-
+    let resolvedModel: PersistedRomModel = payload.model;
+    let resolvedName = payload.name;
+    let norBytes: Uint8Array;
     let nandBytes: Uint8Array | undefined;
     let nand0Bytes: Uint8Array | undefined;
+    let page12Bytes: Uint8Array | undefined;
     let romBytes: Uint8Array | undefined;
 
-    if (payload.model === 'nc2000' || payload.model === 'nc3000') {
-      if (!payload.nand || !payload.nand0) {
-        throw new Error(`${modelLabel} 需要同时提供 .nor、.nand、.nand0 文件`);
+    if (payload.lavadevice) {
+      romStatusText.value = `正在解包 .lavadevice 设备包: ${payload.lavadevice.name}...`;
+      const archiveBuf = await payload.lavadevice.arrayBuffer();
+      const parsed = await parseLavadeviceArchive(archiveBuf, payload.name);
+      resolvedModel = parsed.model;
+      if (!resolvedName || resolvedName === payload.lavadevice.name.replace(/\.lavadevice$/i, '')) {
+        resolvedName = parsed.name;
       }
-      const [nandBuf, nand0Buf] = await Promise.all([
-        payload.nand.arrayBuffer(),
-        payload.nand0.arrayBuffer(),
-      ]);
-      nandBytes = new Uint8Array(nandBuf);
-      nand0Bytes = new Uint8Array(nand0Buf);
-      FS.writeFile(`${vfsBase}.nand`, nandBytes);
-      FS.writeFile(`${vfsBase}.nand0`, nand0Bytes);
-      totalSize += payload.nand.size + payload.nand0.size;
-      files.push(
-        { url: '', vfsPath: `${vfsBase}.nand`, size: payload.nand.size },
-        { url: '', vfsPath: `${vfsBase}.nand0`, size: payload.nand0.size },
-      );
+      norBytes = parsed.nor;
+      nandBytes = parsed.nand;
+      nand0Bytes = parsed.nand0;
+      page12Bytes = parsed.page12;
+      romBytes = parsed.rom;
     } else {
-      if (!payload.rom) {
-        throw new Error(`${modelLabel} 需要同时提供 .nor 和 .rom 文件`);
+      if (!payload.nor) {
+        throw new Error('缺少 .nor 闪存文件');
       }
-      romBytes = new Uint8Array(await payload.rom.arrayBuffer());
+      norBytes = new Uint8Array(await payload.nor.arrayBuffer());
+
+      if (resolvedModel === 'tc800') {
+        if (!payload.nand) {
+          throw new Error('TC800 需要提供 .nor 和 .nand 文件（或直接上传 .lavadevice 包）');
+        }
+        nandBytes = new Uint8Array(await payload.nand.arrayBuffer());
+        if (payload.page12) {
+          page12Bytes = new Uint8Array(await payload.page12.arrayBuffer());
+        } else {
+          page12Bytes = new Uint8Array(131072);
+          page12Bytes.fill(0xff);
+        }
+      } else if (resolvedModel === 'nc2000' || resolvedModel === 'nc3000') {
+        if (!payload.nand || !payload.nand0) {
+          throw new Error(`${resolvedModel.toUpperCase()} 需要同时提供 .nor、.nand、.nand0 文件`);
+        }
+        const [nandBuf, nand0Buf] = await Promise.all([
+          payload.nand.arrayBuffer(),
+          payload.nand0.arrayBuffer(),
+        ]);
+        nandBytes = new Uint8Array(nandBuf);
+        nand0Bytes = new Uint8Array(nand0Buf);
+      } else {
+        if (!payload.rom) {
+          throw new Error(`${resolvedModel.toUpperCase()} 需要同时提供 .nor 和 .rom 文件`);
+        }
+        romBytes = new Uint8Array(await payload.rom.arrayBuffer());
+      }
+    }
+
+    const modelLabel = resolvedModel.toUpperCase();
+    romStatusText.value = `正在写入并持久化自定义 ${modelLabel} ROM: ${resolvedName}...`;
+    const FS = wasmInstance.value.FS;
+    const romKey = `custom_${resolvedModel}_${Date.now()}`;
+    const vfsBase = `/roms/${romKey}`;
+    const files: AssetFileSpec[] = [];
+    let totalSize = norBytes.byteLength;
+
+    FS.mkdirTree('/roms');
+    FS.writeFile(`${vfsBase}.nor`, norBytes);
+    files.push({ url: '', vfsPath: `${vfsBase}.nor`, size: norBytes.byteLength });
+
+    if (nandBytes) {
+      FS.writeFile(`${vfsBase}.nand`, nandBytes);
+      totalSize += nandBytes.byteLength;
+      files.push({ url: '', vfsPath: `${vfsBase}.nand`, size: nandBytes.byteLength });
+    }
+    if (nand0Bytes) {
+      FS.writeFile(`${vfsBase}.nand0`, nand0Bytes);
+      totalSize += nand0Bytes.byteLength;
+      files.push({ url: '', vfsPath: `${vfsBase}.nand0`, size: nand0Bytes.byteLength });
+    }
+    if (page12Bytes) {
+      FS.writeFile(`${vfsBase}.page12`, page12Bytes);
+      totalSize += page12Bytes.byteLength;
+      files.push({ url: '', vfsPath: `${vfsBase}.page12`, size: page12Bytes.byteLength });
+    }
+    if (romBytes) {
       FS.writeFile(`${vfsBase}.rom`, romBytes);
-      totalSize += payload.rom.size;
-      files.push({ url: '', vfsPath: `${vfsBase}.rom`, size: payload.rom.size });
+      totalSize += romBytes.byteLength;
+      files.push({ url: '', vfsPath: `${vfsBase}.rom`, size: romBytes.byteLength });
     }
 
     const sizeLabel = formatBytes(totalSize);
-    const displayName = `[${modelLabel}] ${payload.name}`;
+    const displayName = `[${modelLabel}] ${resolvedName}`;
 
     // 持久化自定义 ROM 到 IndexedDB，便于下次刷新直接加载与存档
     try {
       await putCustomRom({
         key: romKey,
         name: displayName,
-        model: payload.model,
+        model: resolvedModel,
         sizeLabel,
         createdAt: Date.now(),
         nor: norBytes,
         nand: nandBytes,
         nand0: nand0Bytes,
+        page12: page12Bytes,
         rom: romBytes,
       });
     } catch (persistErr) {
@@ -1904,6 +1992,7 @@ async function handleCustomRomLoad(payload: CustomRomPayload) {
     registerRomBaseMeta(romKey, {
       nor: norBytes,
       nand0: nand0Bytes,
+      page12: page12Bytes,
       nand: nandBytes,
     });
 
@@ -1911,7 +2000,7 @@ async function handleCustomRomLoad(payload: CustomRomPayload) {
       name: displayName,
       tag: modelLabel,
       sizeLabel,
-      args: [`--${payload.model}`, '--rom', `roms/${romKey}`],
+      args: [`--${resolvedModel}`, '--rom', `roms/${romKey}`],
       files,
       isCustom: true,
     };
@@ -1933,9 +2022,12 @@ function handleGlobalDrop(event: DragEvent) {
   const hasRomFile = Array.from(files).some((file) => {
     const lower = file.name.toLowerCase();
     return (
+      lower.endsWith('.lavadevice') ||
       lower.endsWith('.nor') ||
       lower.endsWith('.nand') ||
       lower.endsWith('.nand0') ||
+      lower.endsWith('.page12') ||
+      lower.endsWith('.tc800-page12') ||
       lower.endsWith('.rom')
     );
   });
@@ -3034,7 +3126,7 @@ onUnmounted(() => {
                       </div>
 
                       <!-- 上盖底部银色硬件按键区（ON/OFF 与 F1~F4） -->
-                      <VirtualKeyboard :wasmInstance="wasmInstance" section="lid" />
+                      <VirtualKeyboard :wasmInstance="wasmInstance" :model="activeRomModel" section="lid" />
                     </div>
 
                     <!-- 合盖翻转时的自然内屏环境遮光层 -->
@@ -3091,7 +3183,7 @@ onUnmounted(() => {
                     </div>
                   </div>
 
-                  <VirtualKeyboard :wasmInstance="wasmInstance" section="deck" />
+                  <VirtualKeyboard :wasmInstance="wasmInstance" :model="activeRomModel" section="deck" />
 
                   <!-- 下机身底部中央翻盖卡扣槽（与上盖顶部卡扣精确对齐） -->
                   <div class="deck-bottom-chin" aria-hidden="true">

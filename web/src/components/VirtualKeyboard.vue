@@ -48,11 +48,11 @@
   </div>
 
   <!-- 下机身主键盘区 -->
-  <div v-else class="virtual-keyboard">
-    <!-- 顶排功能小键（发音/报时 + RESET孔 + 英汉~网络） -->
+  <div v-else class="virtual-keyboard" :class="{ 'is-tc800': isTc800 }">
+    <!-- 顶排功能小键（发音/报时 + RESET孔 + 机型快捷键） -->
     <div class="keyboard-row fun-row">
       <div
-        v-for="(key, colIndex) in funRow"
+        v-for="(key, colIndex) in activeFunRow"
         :key="`fun-${colIndex}`"
         class="key-cell fun-cell"
       >
@@ -79,8 +79,31 @@
       </div>
     </div>
 
+    <!-- TC800 独立数字键排（1~0） -->
+    <div v-if="isTc800" class="keyboard-row tc800-num-row">
+      <div
+        v-for="(key, colIndex) in tc800NumRow"
+        :key="`tcnum-${colIndex}`"
+        class="key-cell"
+      >
+        <div class="key-well fun-well">
+          <button
+            type="button"
+            class="virtual-key tc800-digit-key"
+            :class="{ pressed: pressedKeys.has(`tcnum-${colIndex}`) }"
+            @pointerdown.prevent="handlePointerDown(key, `tcnum-${colIndex}`)"
+            @pointerup.prevent="handlePointerUp(key, `tcnum-${colIndex}`)"
+            @pointercancel="handlePointerUp(key, `tcnum-${colIndex}`)"
+            @pointerleave="handlePointerUp(key, `tcnum-${colIndex}`)"
+          >
+            <span class="key-label">{{ key.label }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- 主字母、数字与导航键区（4 行） -->
-    <div v-for="(row, rowIndex) in mainRows" :key="rowIndex" class="keyboard-row main-row">
+    <div v-for="(row, rowIndex) in activeMainRows" :key="rowIndex" class="keyboard-row main-row">
       <div
         v-for="(key, colIndex) in row"
         :key="`${rowIndex}-${colIndex}`"
@@ -140,19 +163,22 @@
 </template>
 
 <script setup lang="ts">
-import { reactive } from 'vue';
+import { computed, reactive } from 'vue';
 
 const props = withDefaults(
   defineProps<{
     wasmInstance?: Record<string, any> | null;
     section?: 'lid' | 'deck';
+    model?: string;
   }>(),
   {
     wasmInstance: null,
     section: 'deck',
+    model: 'nc2000',
   }
 );
 
+const isTc800 = computed(() => props.model === 'tc800');
 const pressedKeys = reactive(new Set<string>());
 
 type NavIcon = 'pgup' | 'pgdn' | 'up' | 'down' | 'left' | 'right';
@@ -319,6 +345,89 @@ const mainRows: KeyData[][] = [
     { label: '右', subscript: 'M+', superscript: '', sdlKeys: ['SDLK_RIGHT'], classes: ['nav-key'], icon: 'right' },
   ],
 ];
+
+// TC800 顶排快捷键（严格对应 TC800 col 0 快捷键与 `-` 独立键）
+const tc800FunRow: KeyData[] = [
+  { label: '发音', subscript: '', superscript: '', sdlKeys: ['SDLK_SEMICOLON'], classes: ['fun-key', 'fun-sky'] },
+  { label: '报时', subscript: '', superscript: '', sdlKeys: ['SDLK_QUOTE'], classes: ['fun-key', 'fun-sky'] },
+  emptyKey,
+  { label: '英汉', subscript: '', superscript: '辞典', sdlKeys: ['SDLK_F5'], classes: ['fun-key', 'fun-sage'] },
+  { label: '剑桥', subscript: '', superscript: '英英', sdlKeys: ['SDLK_F6'], classes: ['fun-key', 'fun-sage'] },
+  { label: '新华', subscript: '', superscript: '词典', sdlKeys: ['SDLK_F7'], classes: ['fun-key', 'fun-sage'] },
+  { label: '词库', subscript: '', superscript: '目录', sdlKeys: ['SDLK_F8'], classes: ['fun-key', 'fun-sage'] },
+  { label: '时间', subscript: '', superscript: '闹钟', sdlKeys: ['SDLK_F10'], classes: ['fun-key', 'fun-sage'] },
+  { label: '网络', subscript: '', superscript: '程序', sdlKeys: ['SDLK_F11'], classes: ['fun-key', 'fun-sage'] },
+  { label: '-', subscript: '', superscript: '减号', sdlKeys: ['SDLK_MINUS'], classes: ['fun-key', 'fun-sky'] },
+];
+
+// TC800 独立数字键排（与字母键矩阵相互独立，避免双键鬼影）
+const tc800NumRow: KeyData[] = [
+  { label: '1', subscript: '', superscript: '', sdlKeys: ['SDLK_1'] },
+  { label: '2', subscript: '', superscript: '', sdlKeys: ['SDLK_2'] },
+  { label: '3', subscript: '', superscript: '', sdlKeys: ['SDLK_3'] },
+  { label: '4', subscript: '', superscript: '', sdlKeys: ['SDLK_4'] },
+  { label: '5', subscript: '', superscript: '', sdlKeys: ['SDLK_5'] },
+  { label: '6', subscript: '', superscript: '', sdlKeys: ['SDLK_6'] },
+  { label: '7', subscript: '', superscript: '', sdlKeys: ['SDLK_7'] },
+  { label: '8', subscript: '', superscript: '', sdlKeys: ['SDLK_8'] },
+  { label: '9', subscript: '', superscript: '', sdlKeys: ['SDLK_9'] },
+  { label: '0', subscript: '', superscript: '', sdlKeys: ['SDLK_0'] },
+];
+
+// TC800 主键盘 4 行（字母与数字严格解耦，符号=SDLK_EQUALS，空格=SDLK_SPACE）
+const tc800MainRows: KeyData[][] = [
+  [
+    { label: 'Q', subscript: '', superscript: '', sdlKeys: ['SDLK_q'] },
+    { label: 'W', subscript: '', superscript: '', sdlKeys: ['SDLK_w'] },
+    { label: 'E', subscript: '', superscript: '', sdlKeys: ['SDLK_e'] },
+    { label: 'R', subscript: '', superscript: '', sdlKeys: ['SDLK_r'] },
+    { label: 'T', subscript: '', superscript: '', sdlKeys: ['SDLK_t'] },
+    { label: 'Y', subscript: '', superscript: '', sdlKeys: ['SDLK_y'] },
+    { label: 'U', subscript: '', superscript: '', sdlKeys: ['SDLK_u'] },
+    { label: 'I', subscript: '', superscript: '', sdlKeys: ['SDLK_i'] },
+    { label: 'O', subscript: '', superscript: '', sdlKeys: ['SDLK_o'] },
+    { label: 'P', subscript: '', superscript: '', sdlKeys: ['SDLK_p'] },
+  ],
+  [
+    { label: 'A', subscript: '', superscript: '', sdlKeys: ['SDLK_a'] },
+    { label: 'S', subscript: '', superscript: '', sdlKeys: ['SDLK_s'] },
+    { label: 'D', subscript: '', superscript: '', sdlKeys: ['SDLK_d'] },
+    { label: 'F', subscript: '', superscript: '', sdlKeys: ['SDLK_f'] },
+    { label: 'G', subscript: '', superscript: '', sdlKeys: ['SDLK_g'] },
+    { label: 'H', subscript: '', superscript: '', sdlKeys: ['SDLK_h'] },
+    { label: 'J', subscript: '', superscript: '', sdlKeys: ['SDLK_j'] },
+    { label: 'K', subscript: '', superscript: '', sdlKeys: ['SDLK_k'] },
+    { label: 'L', subscript: '', superscript: '', sdlKeys: ['SDLK_l'] },
+    { label: '输入', subscript: '', superscript: '', sdlKeys: ['SDLK_RETURN'], classes: ['enter-key'] },
+  ],
+  [
+    { label: 'Z', subscript: '', superscript: '', sdlKeys: ['SDLK_z'] },
+    { label: 'X', subscript: '', superscript: '', sdlKeys: ['SDLK_x'] },
+    { label: 'C', subscript: '', superscript: '', sdlKeys: ['SDLK_c'] },
+    { label: 'V', subscript: '', superscript: '', sdlKeys: ['SDLK_v'] },
+    { label: 'B', subscript: '', superscript: '', sdlKeys: ['SDLK_b'] },
+    { label: 'N', subscript: '', superscript: '', sdlKeys: ['SDLK_n'] },
+    { label: 'M', subscript: '', superscript: '', sdlKeys: ['SDLK_m'] },
+    { label: '上翻页', subscript: '', superscript: '', sdlKeys: ['SDLK_COMMA'], classes: ['nav-key'], icon: 'pgup' },
+    { label: '上', subscript: '', superscript: '', sdlKeys: ['SDLK_UP'], classes: ['nav-key'], icon: 'up' },
+    { label: '下翻页', subscript: '', superscript: '', sdlKeys: ['SDLK_SLASH'], classes: ['nav-key'], icon: 'pgdn' },
+  ],
+  [
+    { label: '求助', subscript: '', superscript: '', sdlKeys: ['SDLK_LEFTBRACKET'], classes: ['help-key'] },
+    { label: '中英数', subscript: '', superscript: 'SHIFT', sdlKeys: ['SDLK_RIGHTBRACKET'], classes: ['mod-key'] },
+    { label: '输入法', subscript: '', superscript: 'CAPS', sdlKeys: ['SDLK_BACKSLASH'], classes: ['mod-key'] },
+    { label: '跳出', subscript: '', superscript: '', sdlKeys: ['SDLK_ESCAPE'], classes: ['esc-key'] },
+    { label: '符号', subscript: '', superscript: '', sdlKeys: ['SDLK_EQUALS'], classes: ['mod-key'] },
+    { label: '.', subscript: '', superscript: '', sdlKeys: ['SDLK_PERIOD'], classes: ['mod-key'] },
+    { label: '空格', subscript: '', superscript: '', sdlKeys: ['SDLK_SPACE'], classes: ['mod-key'] },
+    { label: '左', subscript: '', superscript: '', sdlKeys: ['SDLK_LEFT'], classes: ['nav-key'], icon: 'left' },
+    { label: '下', subscript: '', superscript: '', sdlKeys: ['SDLK_DOWN'], classes: ['nav-key'], icon: 'down' },
+    { label: '右', subscript: '', superscript: '', sdlKeys: ['SDLK_RIGHT'], classes: ['nav-key'], icon: 'right' },
+  ],
+];
+
+const activeFunRow = computed(() => (isTc800.value ? tc800FunRow : funRow));
+const activeMainRows = computed(() => (isTc800.value ? tc800MainRows : mainRows));
 
 function handlePointerDown(key: KeyData, keyId: string) {
   if (pressedKeys.has(keyId)) return;
@@ -853,6 +962,49 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
     line-height: 1;
     align-self: flex-end;
     margin-bottom: 4px;
+  }
+
+  &.is-tc800 {
+    gap: 7px;
+    padding: 10px 14px 12px;
+
+    .fun-row {
+      margin-bottom: 2px;
+    }
+
+    .main-row .deck-sup {
+      height: 10px;
+      font-size: 11px;
+    }
+
+    .main-row .virtual-key {
+      height: 44px;
+    }
+
+    .tc800-num-row {
+      margin-bottom: 2px;
+    }
+
+    .tc800-digit-key {
+      --cap-top: #8b8cd9;
+      --cap-mid: #6d6ec4;
+      --cap-bot: #595aad;
+      --cap-border: #4a4b96;
+      --cap-skirt: #40418a;
+      --cap-shadow: rgba(18, 20, 56, 0.45);
+      --cap-highlight: rgba(255, 255, 255, 0.36);
+      height: 31px;
+      border-radius: 9px;
+      color: #ffffff;
+      font-size: 17px;
+      padding: 1px 6px 4px;
+
+      &:active,
+      &.pressed {
+        padding-top: 3px;
+        padding-bottom: 2px;
+      }
+    }
   }
 }
 </style>

@@ -17,6 +17,7 @@
 #include "cmd.h"
 #include "lcdstripe/lcdpainter.h"
 #include "rtc.h"
+#include "tc800/tc800_bridge.h"
 
 using namespace std;
 
@@ -130,6 +131,9 @@ void main_loop() {
         if(nc1020mode){
             sync_time_1020();
         }
+        if(tc800mode){
+            tc800_sync_time();
+        }
       }
     }
 
@@ -202,6 +206,10 @@ void main_loop() {
           if(nc1020mode){
             printf("sync time on power save resume\n");
             sync_time_1020();
+          }
+          if(tc800mode){
+            printf("sync time on power save resume\n");
+            tc800_sync_time();
           }
         }
       }
