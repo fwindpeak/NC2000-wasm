@@ -342,6 +342,156 @@
     </div>
   </div>
 
+  <!-- 下机身主键盘区：TC1000S 纯音王独立实体还原布局 -->
+  <div v-else-if="isTc1000" class="virtual-keyboard tc1k-deck-kb">
+    <!-- 顶排功能区：左电源闪电标 + 左倒梯形扬声器孔 + 6颗天蓝椭圆快捷键 + 右倒梯形扬声器孔 + 右耳机标 -->
+    <div class="tc1k-top-band">
+      <div class="tc1k-side-ornament left" aria-hidden="true">
+        <svg class="tc1k-side-icon" viewBox="0 0 18 18" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="11,2 5.5,9.5 10.5,9.5 7,16" />
+        </svg>
+        <div class="tc1k-speaker-wedge left">
+          <div class="spk-row"><span v-for="n in 7" :key="n"></span></div>
+          <div class="spk-row"><span v-for="n in 6" :key="n"></span></div>
+          <div class="spk-row"><span v-for="n in 4" :key="n"></span></div>
+          <div class="spk-row"><span v-for="n in 2" :key="n"></span></div>
+        </div>
+      </div>
+
+      <div class="tc1k-shortcut-row">
+        <div v-for="(key, idx) in tc1000ShortcutRow" :key="`tc1k-sc-${idx}`" class="tc1k-pill-cell">
+          <span class="tc1k-sup tc1k-sup-top">{{ key.superscript }}</span>
+          <button
+            type="button"
+            class="tc1k-key tc1k-blue-oval"
+            :class="{ pressed: pressedKeys.has(`tc1k-sc-${idx}`) }"
+            @pointerdown.prevent="handlePointerDown(key, `tc1k-sc-${idx}`)"
+            @pointerup.prevent="handlePointerUp(key, `tc1k-sc-${idx}`)"
+            @pointercancel="handlePointerUp(key, `tc1k-sc-${idx}`)"
+            @pointerleave="handlePointerUp(key, `tc1k-sc-${idx}`)"
+          >
+            <span>{{ key.label }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="tc1k-side-ornament right" aria-hidden="true">
+        <div class="tc1k-speaker-wedge right">
+          <div class="spk-row"><span v-for="n in 7" :key="n"></span></div>
+          <div class="spk-row"><span v-for="n in 6" :key="n"></span></div>
+          <div class="spk-row"><span v-for="n in 4" :key="n"></span></div>
+          <div class="spk-row"><span v-for="n in 2" :key="n"></span></div>
+        </div>
+        <svg class="tc1k-side-icon" viewBox="0 0 18 18" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3.5 11.5v-2a5.5 5.5 0 0 1 11 0v2" />
+          <rect x="2.5" y="10.5" width="2.6" height="4.4" rx="1.2" />
+          <rect x="12.9" y="10.5" width="2.6" height="4.4" rx="1.2" />
+        </svg>
+      </div>
+    </div>
+
+    <!-- 第二排控制键：粉红 ON/OFF + 白色 F1~F4 + 天蓝 复读 / 网络(视听教材) / 发音 -->
+    <div class="tc1k-ctrl-row">
+      <div
+        v-for="(key, idx) in tc1000CtrlRow"
+        :key="`tc1k-ctrl-${idx}`"
+        class="tc1k-pill-cell"
+        :class="{ 'is-power-cell': key.classes?.includes('tc1k-power-oval') }"
+      >
+        <span class="tc1k-sup tc1k-sup-ctrl">{{ key.superscript || '\u00A0' }}</span>
+        <button
+          type="button"
+          class="tc1k-key"
+          :class="[...(key.classes || []), { pressed: pressedKeys.has(`tc1k-ctrl-${idx}`) }]"
+          :aria-label="key.label"
+          @pointerdown.prevent="handlePointerDown(key, `tc1k-ctrl-${idx}`)"
+          @pointerup.prevent="handlePointerUp(key, `tc1k-ctrl-${idx}`)"
+          @pointercancel="handlePointerUp(key, `tc1k-ctrl-${idx}`)"
+          @pointerleave="handlePointerUp(key, `tc1k-ctrl-${idx}`)"
+        >
+          <template v-if="key.classes?.includes('tc1k-power-oval')">
+            <span class="tc1k-power-txt">ON/<br />OFF</span>
+          </template>
+          <template v-else>
+            <span>{{ key.label }}</span>
+          </template>
+        </button>
+      </div>
+    </div>
+
+    <!-- 主字母 / 蓝标数字 / 粉红输入 / 导航键区（4 × 10） -->
+    <div v-for="(row, rowIndex) in tc1000MainRows" :key="`tc1k-r-${rowIndex}`" class="tc1k-main-row">
+      <div
+        v-for="(key, colIndex) in row"
+        :key="`tc1k-${rowIndex}-${colIndex}`"
+        class="tc1k-key-cell"
+      >
+        <span class="tc1k-sup tc1k-sup-main">{{ key.superscript || '\u00A0' }}</span>
+        <button
+          type="button"
+          class="tc1k-key tc1k-pillow-key"
+          :class="[...(key.classes || []), { pressed: pressedKeys.has(`tc1k-${rowIndex}-${colIndex}`) }]"
+          :aria-label="key.label"
+          @pointerdown.prevent="handlePointerDown(key, `tc1k-${rowIndex}-${colIndex}`)"
+          @pointerup.prevent="handlePointerUp(key, `tc1k-${rowIndex}-${colIndex}`)"
+          @pointercancel="handlePointerUp(key, `tc1k-${rowIndex}-${colIndex}`)"
+          @pointerleave="handlePointerUp(key, `tc1k-${rowIndex}-${colIndex}`)"
+        >
+          <template v-if="key.classes?.includes('tc1k-num-key')">
+            <span class="tc1k-main-lbl" :class="{ 'tc1k-stack-lbl': key.classes?.includes('tc1k-sym-0') }">
+              <template v-if="key.classes?.includes('tc1k-sym-0')">符<br />号</template>
+              <template v-else>{{ key.label }}</template>
+            </span>
+            <span class="tc1k-num-badge">{{ key.subscript }}</span>
+          </template>
+          <template v-else-if="key.classes?.includes('tc1k-esc-key')">
+            <span class="tc1k-stack-pair">
+              <span class="tc1k-stack-top">{{ key.label }}</span>
+              <span class="tc1k-stack-bot">{{ key.subscript }}</span>
+            </span>
+          </template>
+          <template v-else-if="key.classes?.includes('tc1k-space-key')">
+            <span class="tc1k-stack-pair">
+              <span class="tc1k-stack-top">{{ key.label }}</span>
+              <span class="tc1k-stack-bot tc1k-blue-txt">{{ key.subscript }}</span>
+            </span>
+          </template>
+          <template v-else-if="key.icon">
+            <span class="tc1k-nav-icon" :aria-label="key.label">
+              <svg v-if="key.icon === 'pgup'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+                <polygon points="8,1.5 14,7 2,7" />
+                <polygon points="8,8.5 14,14 2,14" />
+              </svg>
+              <svg v-else-if="key.icon === 'pgdn'" viewBox="0 0 16 16" width="15" height="15" fill="currentColor" aria-hidden="true">
+                <polygon points="2,2 14,2 8,7.5" />
+                <polygon points="2,9 14,9 8,14.5" />
+              </svg>
+              <svg v-else-if="key.icon === 'up'" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <polygon points="8,3 14,13 2,13" />
+              </svg>
+              <svg v-else-if="key.icon === 'down'" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <polygon points="2,3 14,3 8,13" />
+              </svg>
+              <svg v-else-if="key.icon === 'left'" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <rect x="2" y="3" width="2" height="10" rx="0.5" />
+                <polygon points="13.5,2.5 5.5,8 13.5,13.5" />
+              </svg>
+              <svg v-else-if="key.icon === 'right'" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true">
+                <polygon points="2.5,2.5 10.5,8 2.5,13.5" />
+                <rect x="12" y="3" width="2" height="10" rx="0.5" />
+              </svg>
+            </span>
+            <span v-if="key.subscript" class="tc1k-nav-sub">{{ key.subscript }}</span>
+          </template>
+          <template v-else>
+            <span class="tc1k-main-lbl">{{ key.label }}</span>
+            <span v-if="key.subscript" class="tc1k-sub-lbl">{{ key.subscript }}</span>
+          </template>
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- 下机身主键盘区（NC2000 / NC1020 / NC3000 经典布局） -->
   <div v-else class="virtual-keyboard">
     <!-- 顶排功能小键（发音/报时 + RESET孔 + 英汉~网络） -->
@@ -451,6 +601,7 @@ const props = withDefaults(
 );
 
 const isTc800 = computed(() => props.model === 'tc800');
+const isTc1000 = computed(() => props.model === 'tc1000');
 const pressedKeys = reactive(new Set<string>());
 
 type NavIcon = 'pgup' | 'pgdn' | 'up' | 'down' | 'left' | 'right';
@@ -577,25 +728,86 @@ const nc3kFunRow: KeyData[] = [
   { label: '网络', subscript: '', superscript: '', sdlKeys: ['SDLK_F11'], classes: ['fun-key', 'fun-sage'] },
 ];
 
-// TC1000 顶排快捷键映射（与主菜单 12 宫格一一对应）
-const tc1kFunRow: KeyData[] = [
-  { label: '发音', subscript: '', superscript: '', sdlKeys: ['SDLK_SEMICOLON'], classes: ['fun-key', 'fun-sky'] },
-  { label: '报时', subscript: '', superscript: '', sdlKeys: ['SDLK_QUOTE'], classes: ['fun-key', 'fun-sky'] },
-  emptyKey,
-  { label: '英汉', subscript: '', superscript: '汉英', sdlKeys: ['SDLK_F5'], classes: ['fun-key', 'fun-sage'] },
-  { label: '新华', subscript: '', superscript: '词库', sdlKeys: ['SDLK_F6'], classes: ['fun-key', 'fun-sage'] },
-  { label: '剑桥', subscript: '', superscript: '学习', sdlKeys: ['SDLK_F7'], classes: ['fun-key', 'fun-sage'] },
-  { label: '资讯', subscript: '', superscript: '百科', sdlKeys: ['SDLK_F8'], classes: ['fun-key', 'fun-sage'] },
-  { label: '计算', subscript: '', superscript: '换算', sdlKeys: ['SDLK_F9'], classes: ['fun-key', 'fun-sage'] },
-  { label: '时间', subscript: '', superscript: '系统', sdlKeys: ['SDLK_F10'], classes: ['fun-key', 'fun-sage'] },
-  { label: '网络', subscript: '', superscript: '', sdlKeys: ['SDLK_F11'], classes: ['fun-key', 'fun-sage'] },
-];
-
 const funRow = computed<KeyData[]>(() => {
-  if (props.model === 'tc1000') return tc1kFunRow;
   if (props.model === 'nc3000') return nc3kFunRow;
   return defaultFunRow;
 });
+
+// ==================== TC1000S 纯音王实体键盘完整定义（严格 1:1 还原实机布局与 BIOS 矩阵） ====================
+const tc1000ShortcutRow: KeyData[] = [
+  { label: '英汉', subscript: '', superscript: '汉英', sdlKeys: ['SDLK_F5'] },
+  { label: '剑桥', subscript: '', superscript: '学习', sdlKeys: ['SDLK_F7'] },
+  { label: '计算', subscript: '', superscript: '换算', sdlKeys: ['SDLK_F9'] },
+  { label: '时间', subscript: '', superscript: '系统', sdlKeys: ['SDLK_F10'] },
+  { label: '资讯', subscript: '', superscript: '百科', sdlKeys: ['SDLK_F8'] },
+  { label: '新华', subscript: '', superscript: '词库', sdlKeys: ['SDLK_F6'] },
+];
+
+const tc1000CtrlRow: KeyData[] = [
+  { label: 'ON/OFF', subscript: '', superscript: '', sdlKeys: ['SDLK_F12'], classes: ['tc1k-power-oval'] },
+  { label: 'F1', subscript: '', superscript: '插入', sdlKeys: ['SDLK_F1'], classes: ['tc1k-white-oval'] },
+  { label: 'F2', subscript: '', superscript: '删除', sdlKeys: ['SDLK_F2'], classes: ['tc1k-white-oval'] },
+  { label: 'F3', subscript: '', superscript: '查找', sdlKeys: ['SDLK_F3'], classes: ['tc1k-white-oval'] },
+  { label: 'F4', subscript: '', superscript: '修改', sdlKeys: ['SDLK_F4'], classes: ['tc1k-white-oval'] },
+  { label: '复读', subscript: '', superscript: '', sdlKeys: ['SDLK_QUOTE'], classes: ['tc1k-blue-oval'] },
+  { label: '网络', subscript: '', superscript: '视听教材', sdlKeys: ['SDLK_F11'], classes: ['tc1k-blue-oval'] },
+  { label: '发音', subscript: '', superscript: '', sdlKeys: ['SDLK_SEMICOLON'], classes: ['tc1k-blue-oval'] },
+];
+
+const tc1000MainRows: KeyData[][] = [
+  // Row Q
+  [
+    { label: 'Q', subscript: 'sin', superscript: 'sin⁻¹', sdlKeys: ['SDLK_q'] },
+    { label: 'W', subscript: 'cos', superscript: 'cos⁻¹', sdlKeys: ['SDLK_w'] },
+    { label: 'E', subscript: 'tan', superscript: 'tan⁻¹', sdlKeys: ['SDLK_e'] },
+    { label: 'R', subscript: '1/x', superscript: 'hyp', sdlKeys: ['SDLK_r'] },
+    { label: 'T', subscript: '7', superscript: '', sdlKeys: ['SDLK_t', 'SDLK_7'], classes: ['tc1k-num-key'] },
+    { label: 'Y', subscript: '8', superscript: '', sdlKeys: ['SDLK_y', 'SDLK_8'], classes: ['tc1k-num-key'] },
+    { label: 'U', subscript: '9', superscript: '', sdlKeys: ['SDLK_u', 'SDLK_9'], classes: ['tc1k-num-key'] },
+    { label: 'I', subscript: '%', superscript: '', sdlKeys: ['SDLK_i'], classes: ['tc1k-blue-sub'] },
+    { label: 'O', subscript: '÷', superscript: '#', sdlKeys: ['SDLK_o'], classes: ['tc1k-blue-sub'] },
+    { label: 'P', subscript: 'MC', superscript: '☎', sdlKeys: ['SDLK_p'], classes: ['tc1k-blue-sub'] },
+  ],
+  // Row A
+  [
+    { label: 'A', subscript: 'log', superscript: '10ˣ', sdlKeys: ['SDLK_a'] },
+    { label: 'S', subscript: 'ln', superscript: 'eˣ', sdlKeys: ['SDLK_s'] },
+    { label: 'D', subscript: 'xʸ', superscript: 'ʸ√x', sdlKeys: ['SDLK_d'] },
+    { label: 'F', subscript: '√', superscript: 'x²', sdlKeys: ['SDLK_f'] },
+    { label: 'G', subscript: '4', superscript: '', sdlKeys: ['SDLK_g', 'SDLK_4'], classes: ['tc1k-num-key'] },
+    { label: 'H', subscript: '5', superscript: '', sdlKeys: ['SDLK_h', 'SDLK_5'], classes: ['tc1k-num-key'] },
+    { label: 'J', subscript: '6', superscript: '', sdlKeys: ['SDLK_j', 'SDLK_6'], classes: ['tc1k-num-key'] },
+    { label: 'K', subscript: '±', superscript: '?', sdlKeys: ['SDLK_k'], classes: ['tc1k-blue-sub'] },
+    { label: 'L', subscript: '×', superscript: '*', sdlKeys: ['SDLK_l'], classes: ['tc1k-blue-sub'] },
+    { label: '输入', subscript: '', superscript: 'MR', sdlKeys: ['SDLK_RETURN'], classes: ['tc1k-pink-enter'] },
+  ],
+  // Row Z
+  [
+    { label: 'Z', subscript: '(', superscript: ')', sdlKeys: ['SDLK_z'] },
+    { label: 'X', subscript: 'π', superscript: 'X!', sdlKeys: ['SDLK_x'] },
+    { label: 'C', subscript: 'EXP', superscript: '。\'\"', sdlKeys: ['SDLK_c'] },
+    { label: 'V', subscript: 'C', superscript: '', sdlKeys: ['SDLK_v'], classes: ['tc1k-rose-sub'] },
+    { label: 'B', subscript: '1', superscript: '', sdlKeys: ['SDLK_b', 'SDLK_1'], classes: ['tc1k-num-key'] },
+    { label: 'N', subscript: '2', superscript: '', sdlKeys: ['SDLK_n', 'SDLK_2'], classes: ['tc1k-num-key'] },
+    { label: 'M', subscript: '3', superscript: '', sdlKeys: ['SDLK_m', 'SDLK_3'], classes: ['tc1k-num-key'] },
+    { label: '上翻页', subscript: '税', superscript: '', sdlKeys: ['SDLK_COMMA'], classes: ['tc1k-nav-key', 'tc1k-nav-tax'], icon: 'pgup' },
+    { label: '上', subscript: '−', superscript: '', sdlKeys: ['SDLK_UP'], classes: ['tc1k-nav-key'], icon: 'up' },
+    { label: '下翻页', subscript: 'M-', superscript: '', sdlKeys: ['SDLK_SLASH'], classes: ['tc1k-nav-key'], icon: 'pgdn' },
+  ],
+  // Row Bottom
+  [
+    { label: '求助', subscript: '', superscript: '', sdlKeys: ['SDLK_LEFTBRACKET'], classes: ['tc1k-help-key'] },
+    { label: '中英数', subscript: '', superscript: 'SHIFT', sdlKeys: ['SDLK_RIGHTBRACKET'], classes: ['tc1k-mod-key'] },
+    { label: '输入法', subscript: '', superscript: '反查 CAPS', sdlKeys: ['SDLK_BACKSLASH'], classes: ['tc1k-mod-key'] },
+    { label: '跳出', subscript: 'AC', superscript: '', sdlKeys: ['SDLK_ESCAPE'], classes: ['tc1k-esc-key'] },
+    { label: '符号', subscript: '0', superscript: '续查', sdlKeys: ['SDLK_0'], classes: ['tc1k-num-key', 'tc1k-sym-0'] },
+    { label: '.', subscript: '•', superscript: '—', sdlKeys: ['SDLK_PERIOD'], classes: ['tc1k-num-key', 'tc1k-sym-dot'] },
+    { label: '空格', subscript: '=', superscript: '✓', sdlKeys: ['SDLK_EQUALS', 'SDLK_SPACE'], classes: ['tc1k-space-key'] },
+    { label: '左', subscript: '', superscript: '', sdlKeys: ['SDLK_LEFT'], classes: ['tc1k-nav-key'], icon: 'left' },
+    { label: '下', subscript: '+', superscript: '', sdlKeys: ['SDLK_DOWN'], classes: ['tc1k-nav-key'], icon: 'down' },
+    { label: '右', subscript: 'M+', superscript: '', sdlKeys: ['SDLK_RIGHT'], classes: ['tc1k-nav-key'], icon: 'right' },
+  ],
+];
 
 // 主键盘 4 行矩阵
 const mainRows: KeyData[][] = [
@@ -1710,6 +1922,393 @@ function simulateSDLKeyEvent(sdlKeyNames: string[], keyDown: boolean) {
   &:active,
   &.pressed {
     transform: translateY(calc(-50% + 1.5px));
+  }
+}
+
+/* ==================== TC1000S 纯音王哑光炭黑键盘 + 天蓝/粉红/珍珠水晶键帽 ==================== */
+.tc1k-deck-kb {
+  gap: 10px;
+  padding: 16px 26px 14px;
+}
+
+.tc1k-top-band {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 4px 2px 6px;
+}
+
+.tc1k-side-ornament {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding-bottom: 6px;
+  flex-shrink: 0;
+}
+
+.tc1k-side-icon {
+  color: rgba(218, 222, 228, 0.72);
+  margin-top: 2px;
+}
+
+/* 实机左右对称倒梯形扬声器点阵孔 */
+.tc1k-speaker-wedge {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 2px;
+
+  .spk-row {
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+
+    span {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 40% 35%, #26272a 0%, #0d0e10 75%);
+      box-shadow:
+        inset 0 1px 1.5px rgba(0, 0, 0, 0.9),
+        0 0.8px 0 rgba(255, 255, 255, 0.14);
+    }
+  }
+}
+
+.tc1k-shortcut-row {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 18px;
+  max-width: 688px;
+}
+
+.tc1k-ctrl-row {
+  display: grid;
+  grid-template-columns: 0.92fr 0.2fr 1fr 1fr 1fr 1fr 0.12fr 1fr 1fr 1fr;
+  gap: 14px;
+  align-items: end;
+  padding: 0 28px 6px 18px;
+
+  /* 利用隐式定位精准还原左偏 ON/OFF 与中右 F1~F4、复读/网络/发音的分组呼吸感 */
+  > .tc1k-pill-cell:nth-child(1) { grid-column: 1; }
+  > .tc1k-pill-cell:nth-child(2) { grid-column: 3; }
+  > .tc1k-pill-cell:nth-child(3) { grid-column: 4; }
+  > .tc1k-pill-cell:nth-child(4) { grid-column: 5; }
+  > .tc1k-pill-cell:nth-child(5) { grid-column: 6; }
+  > .tc1k-pill-cell:nth-child(6) { grid-column: 8; }
+  > .tc1k-pill-cell:nth-child(7) { grid-column: 9; }
+  > .tc1k-pill-cell:nth-child(8) { grid-column: 10; }
+}
+
+.tc1k-pill-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+
+  &.is-power-cell {
+    transform: translateY(-6px);
+  }
+}
+
+.tc1k-sup {
+  font-size: 12px;
+  font-weight: 700;
+  color: #dcdfe5;
+  line-height: 1.1;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+}
+
+.tc1k-sup-top {
+  font-size: 12.5px;
+  letter-spacing: 0.1em;
+}
+
+.tc1k-sup-ctrl {
+  font-size: 12px;
+}
+
+.tc1k-sup-main {
+  width: 100%;
+  justify-content: flex-end;
+  padding-right: 4px;
+  font-size: 11.5px;
+  color: #cfd3da;
+  letter-spacing: 0.02em;
+}
+
+/* TC1000S 通用立体键帽基类 */
+.tc1k-key {
+  border: 1px solid #222428;
+  cursor: pointer;
+  user-select: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-sans);
+  font-weight: 700;
+  transition: transform 0.06s ease, filter 0.08s ease, box-shadow 0.06s ease;
+  box-shadow:
+    0 3px 4px rgba(0, 0, 0, 0.55),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.24),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.72);
+
+  &:hover {
+    filter: brightness(1.05);
+  }
+
+  &:active,
+  &.pressed {
+    transform: translateY(1.8px);
+    box-shadow:
+      0 1px 1.5px rgba(0, 0, 0, 0.55),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.22),
+      inset 0 1.5px 2px rgba(0, 0, 0, 0.2);
+  }
+}
+
+/* 天蓝色椭圆功能键（英汉~新华 / 复读 / 网络 / 发音） */
+.tc1k-blue-oval {
+  width: 100%;
+  height: 31px;
+  border-radius: 999px;
+  border-color: #2c6da8;
+  background: linear-gradient(180deg, #88d0fb 0%, #60b4f2 52%, #4798de 100%);
+  color: #ffffff;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  text-shadow: 0 1px 1px rgba(18, 56, 98, 0.48);
+}
+
+/* 白色椭圆 F1~F4 键 */
+.tc1k-white-oval {
+  width: 100%;
+  height: 30px;
+  border-radius: 999px;
+  border-color: #82868e;
+  background: linear-gradient(180deg, #ffffff 0%, #eff1f4 54%, #d8dce2 100%);
+  color: #2a2e36;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+/* 玫瑰粉红椭圆 ON/OFF 电源键 */
+.tc1k-power-oval {
+  width: 72px;
+  height: 34px;
+  border-radius: 999px;
+  border-color: #a6467e;
+  background: linear-gradient(180deg, #fab3d9 0%, #eb84bc 54%, #d667a4 100%);
+  color: #ffffff;
+  text-shadow: 0 1px 1px rgba(112, 24, 72, 0.45);
+}
+
+.tc1k-power-txt {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: 0.03em;
+}
+
+/* 主键盘 4 × 10 矩阵 */
+.tc1k-main-row {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 13px;
+  align-items: end;
+}
+
+.tc1k-key-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* 珍珠奶白圆角水晶枕形键帽 */
+.tc1k-pillow-key {
+  width: 100%;
+  height: 54px;
+  padding: 4px 8px 6px;
+  border-radius: 13px;
+  border-color: #7c7e82;
+  background: linear-gradient(180deg, #f6f6f2 0%, #e7e7e2 56%, #d3d3cd 100%);
+  color: #242830;
+  justify-content: space-between;
+  position: relative;
+
+  .tc1k-main-lbl {
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1;
+    color: #232730;
+  }
+
+  .tc1k-sub-lbl {
+    font-size: 12px;
+    font-weight: 700;
+    color: #555c68;
+    line-height: 1;
+    align-self: flex-end;
+    margin-bottom: 1px;
+  }
+
+  /* 蓝色副标符号（% ÷ MC ± ×） */
+  &.tc1k-blue-sub .tc1k-sub-lbl {
+    color: #2d87d6;
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  /* 粉红副标（V 键的 C） */
+  &.tc1k-rose-sub .tc1k-sub-lbl {
+    color: #d65a96;
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  /* 标志性右半侧天蓝竖块数字键（7 8 9 / 4 5 6 / 1 2 3 / 0 •） */
+  &.tc1k-num-key {
+    padding: 3px 5px 6px 8px;
+    gap: 4px;
+
+    .tc1k-stack-lbl {
+      font-size: 12px;
+      line-height: 1.05;
+      color: #2f3540;
+    }
+
+    &.tc1k-sym-dot .tc1k-main-lbl {
+      font-size: 26px;
+      transform: translateY(-2px);
+    }
+  }
+
+  /* 粉红 输入 键 */
+  &.tc1k-pink-enter {
+    justify-content: center;
+    border-color: #a6467e;
+    background: linear-gradient(180deg, #fab3d9 0%, #eb84bc 54%, #d667a4 100%);
+
+    .tc1k-main-lbl {
+      font-size: 18px;
+      letter-spacing: 0.14em;
+      color: #ffffff;
+      text-shadow: 0 1px 1px rgba(112, 24, 72, 0.45);
+    }
+  }
+
+  /* 求助键（暖粉字珍珠键） */
+  &.tc1k-help-key {
+    justify-content: center;
+    background: linear-gradient(180deg, #f8f0f3 0%, #ece2e6 56%, #d9cdd2 100%);
+
+    .tc1k-main-lbl {
+      font-size: 16px;
+      color: #cb6392;
+      letter-spacing: 0.08em;
+    }
+  }
+
+  /* 中英数 / 输入法 功能键 */
+  &.tc1k-mod-key {
+    justify-content: center;
+
+    .tc1k-main-lbl {
+      font-size: 15px;
+      color: #2f343e;
+    }
+  }
+
+  /* 跳出 / AC 与 空格 / = 双行堆叠键 */
+  &.tc1k-esc-key,
+  &.tc1k-space-key {
+    justify-content: center;
+  }
+
+  /* 白色紫标导航键（翻页 / 上下左右） */
+  &.tc1k-nav-key {
+    justify-content: center;
+    gap: 7px;
+    background: linear-gradient(180deg, #ffffff 0%, #f1f2f5 56%, #dcdfe5 100%);
+    border-color: #848892;
+
+    .tc1k-nav-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #8b56b8;
+    }
+
+    .tc1k-nav-sub {
+      font-size: 14px;
+      font-weight: 800;
+      color: #2d87d6;
+      line-height: 1;
+    }
+
+    &.tc1k-nav-tax .tc1k-nav-sub {
+      color: #6b4b8a;
+      font-size: 13.5px;
+    }
+  }
+}
+
+.tc1k-num-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  flex-shrink: 0;
+  background: linear-gradient(180deg, #6dc4f8 0%, #4ba4e6 58%, #398ed2 100%);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 1px 1px rgba(24, 62, 108, 0.25);
+  text-shadow: 0 1px 1px rgba(18, 56, 98, 0.4);
+}
+
+.tc1k-stack-pair {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  line-height: 1;
+}
+
+.tc1k-stack-top {
+  font-size: 14px;
+  font-weight: 700;
+  color: #2d323c;
+}
+
+.tc1k-stack-bot {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #d65a96;
+
+  &.tc1k-blue-txt {
+    color: #2d87d6;
+    font-size: 15px;
   }
 }
 </style>

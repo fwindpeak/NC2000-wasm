@@ -402,6 +402,10 @@ void init_keyitems(){
     }
     if(nc3000mode || tc1000mode) {
       copy_items_deref(items3000_special, current_items);
+      if(tc1000mode){
+        // TC1000 BIOS $EF13 matrix: (y=7, x=2) = 0x10 (复读), (y=5, x=2) = 0x0F (发音, SDLK_SEMICOLON)
+        current_items.push_back(TKeyItem(0, 0x10, 7, 2, "复读", NULL, NULL, {SDLK_QUOTE, SDLK_HOME}));
+      }
       if(!pro_key){
           copy_items_deref(items3000_col1, current_items);
       }else {

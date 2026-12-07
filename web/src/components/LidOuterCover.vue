@@ -1,7 +1,7 @@
 <template>
   <div
     class="wqx-outer-cover"
-    :class="{ 'is-folded': folded, 'is-animating': animating, 'is-tc800': isTc800 }"
+    :class="{ 'is-folded': folded, 'is-animating': animating, 'is-tc800': isTc800, 'is-tc1000': isTc1000 }"
     role="button"
     :tabindex="folded ? 0 : -1"
     :aria-label="folded ? '点击翻开文曲星机身' : undefined"
@@ -58,6 +58,85 @@
       </div>
 
       <div class="cover-bottom-clasp tc800-clasp" aria-hidden="true"></div>
+    </template>
+
+    <template v-else-if="isTc1000">
+      <!-- TC1000S 闭合态香槟银拉丝顶盖 + 右偏胶囊黑镜铭牌 + 纯音王红圈音标 -->
+      <div class="tc1000-cover-body">
+        <div class="cover-sheen" aria-hidden="true"></div>
+        <div class="tc1000-top-bevel" aria-hidden="true"></div>
+
+        <!-- 经典右偏圆头胶囊铭牌：外双沟银框 + 内黑镜面板 -->
+        <div class="tc1000-capsule-frame" aria-hidden="true">
+          <div class="tc1000-capsule-inlay">
+            <div class="tc1000-silver-disc"></div>
+
+            <svg
+              class="wqx-calligraphy tc1000-calligraphy"
+              viewBox="0 0 210 80"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-hidden="true"
+            >
+              <text
+                x="105"
+                y="56"
+                text-anchor="middle"
+                fill="#f2f3f5"
+                class="wqx-logo-text"
+              >
+                文曲星
+              </text>
+            </svg>
+
+            <div class="tc1000-brand-right">
+              <div class="tc1000-chunyw-row">
+                <span class="chuny-line"></span>
+                <span class="chuny-char">纯</span>
+                <span class="chuny-yin-badge">
+                  <svg viewBox="0 0 54 54" width="52" height="52" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <circle cx="27" cy="29" r="21" stroke="#d95360" stroke-width="2.2" opacity="0.92" />
+                    <circle cx="27" cy="29" r="15.5" stroke="#e46b77" stroke-width="1.5" opacity="0.72" />
+                    <path d="M18 11 C22 7.5 32 7.5 36 11" stroke="#e46b77" stroke-width="2.2" stroke-linecap="round" />
+                    <path d="M22 6.5 C24.5 4.8 29.5 4.8 32 6.5" stroke="#d95360" stroke-width="1.8" stroke-linecap="round" />
+                    <text
+                      x="27"
+                      y="36"
+                      text-anchor="middle"
+                      fill="#e86f7b"
+                      font-size="22"
+                      font-weight="700"
+                      font-family="'Songti SC', 'STSong', 'SimSun', serif"
+                    >音</text>
+                  </svg>
+                </span>
+                <span class="chuny-char">王</span>
+                <span class="chuny-line long"></span>
+              </div>
+
+              <div class="tc1000-model-row">
+                <span class="tc1000-model-code">TC1000S</span>
+                <span class="tc1000-model-sub">全真人发音</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 底部黑条与左右银角边饰（对应实机闭合下沿） -->
+        <div class="tc1000-bottom-band" aria-hidden="true">
+          <span class="tc1000-corner-cap left"></span>
+          <span class="tc1000-center-strip"></span>
+          <span class="tc1000-corner-cap right"></span>
+        </div>
+
+        <div v-if="folded && !animating && !hideHint" class="cover-open-hint">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="18 15 12 9 6 15" />
+          </svg>
+          <span>{{ openHintText }}</span>
+        </div>
+      </div>
+
+      <div class="cover-bottom-clasp tc1000-clasp" aria-hidden="true"></div>
     </template>
 
     <template v-else>
@@ -178,6 +257,7 @@ import { computed } from 'vue';
 
 const props = withDefaults(
   defineProps<{
+    model?: string;
     modelTag?: string;
     folded?: boolean;
     animating?: boolean;
@@ -185,6 +265,7 @@ const props = withDefaults(
     hideHint?: boolean;
   }>(),
   {
+    model: '',
     modelTag: 'NC2600C',
     folded: false,
     animating: false,
@@ -202,7 +283,8 @@ const displayModel = computed(() => {
   return tag || 'NC2600C';
 });
 
-const isTc800 = computed(() => displayModel.value.toUpperCase().includes('TC800'));
+const isTc800 = computed(() => props.model === 'tc800' || displayModel.value.toUpperCase().includes('TC800'));
+const isTc1000 = computed(() => props.model === 'tc1000' || displayModel.value.toUpperCase().includes('TC1000'));
 
 // 围绕圆形徽章均匀排布的 9 颗环形微凹金属点（3 点钟方向 0° 留给横向雕刻槽）
 const ringDots = computed(() => {
@@ -875,5 +957,238 @@ function handleCoverClick() {
   height: 10px;
   background: linear-gradient(180deg, #b0b5bd 0%, #d9dde4 55%, #9ca2ab 100%);
   border-color: #7d838e;
+}
+
+/* ==================== TC1000S 香槟银拉丝 + 黑镜胶囊纯音王闭合外壳 ==================== */
+.wqx-outer-cover.is-tc1000 {
+  border-radius: 6px 6px 14px 14px;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.08) 0px,
+      rgba(255, 255, 255, 0.08) 1px,
+      rgba(64, 62, 56, 0.022) 1px,
+      rgba(64, 62, 56, 0.022) 3px
+    ),
+    linear-gradient(180deg, #e5e4dc 0%, #deddd5 44%, #d3d2ca 84%, #c5c4bc 100%);
+  border: 1px solid #96948c;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 252, 0.85),
+    inset 0 -3px 6px rgba(32, 30, 26, 0.25),
+    0 24px 48px rgba(18, 20, 26, 0.3),
+    0 8px 18px rgba(18, 20, 26, 0.18);
+}
+
+.tc1000-cover-body {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: inherit;
+  padding: 24px 28px 54px 168px;
+}
+
+.tc1000-top-bevel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 14px;
+  background: linear-gradient(180deg, rgba(255, 255, 252, 0.72) 0%, rgba(255, 255, 252, 0) 100%);
+  pointer-events: none;
+}
+
+/* 经典右偏圆头胶囊铭牌 */
+.tc1000-capsule-frame {
+  position: relative;
+  width: 100%;
+  height: 158px;
+  margin-top: 22px;
+  padding: 9px 10px 9px 11px;
+  border-radius: 999px 10px 10px 999px;
+  background: linear-gradient(180deg, #bdbcb4 0%, #ecebe5 24%, #ffffff 48%, #c7c6be 76%, #9b9a92 100%);
+  border: 1px solid #8c8b84;
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.9),
+    inset 0 -1px 2px rgba(48, 46, 42, 0.45),
+    0 2px 5px rgba(24, 24, 22, 0.16);
+  display: flex;
+  align-items: stretch;
+  z-index: 2;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border-radius: 999px 7px 7px 999px;
+    border: 1px solid rgba(90, 88, 82, 0.42);
+    pointer-events: none;
+  }
+}
+
+.tc1000-capsule-inlay {
+  position: relative;
+  flex: 1;
+  border-radius: 999px 5px 5px 999px;
+  padding: 0 32px 0 22px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 38%, rgba(0, 0, 0, 0.12) 100%),
+    linear-gradient(90deg, #1b1d21 0%, #25272b 52%, #191b1f 100%);
+  border: 1px solid #101215;
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.72),
+    inset 0 -1px 2px rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+
+.tc1000-silver-disc {
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: radial-gradient(circle at 36% 32%, #ffffff 0%, #eae9e2 44%, #d3d2cb 78%, #b6b5ae 100%);
+  border: 1.5px solid #96958e;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.92),
+    inset 0 -2px 4px rgba(52, 50, 46, 0.28),
+    0 2px 6px rgba(0, 0, 0, 0.55);
+}
+
+.tc1000-calligraphy {
+  width: 196px;
+  height: 76px;
+  flex-shrink: 0;
+
+  .wqx-logo-text {
+    font-size: 56px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
+  }
+}
+
+.tc1000-brand-right {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tc1000-chunyw-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  justify-content: flex-end;
+}
+
+.chuny-line {
+  width: 54px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(226, 228, 232, 0.25) 0%, #dcdfe4 100%);
+
+  &.long {
+    width: 78px;
+    background: linear-gradient(90deg, #dcdfe4 0%, rgba(226, 228, 232, 0.22) 100%);
+  }
+}
+
+.chuny-char {
+  font-family: 'Xingkai SC', 'STXingkai', 'Kaiti SC', 'STKaiti', 'KaiTi', serif;
+  font-size: 32px;
+  font-weight: 700;
+  color: #e6e8ec;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.chuny-yin-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: -4px -2px;
+  filter: drop-shadow(0 0 6px rgba(220, 82, 96, 0.28));
+}
+
+.tc1000-model-row {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+.tc1000-model-code {
+  font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  font-size: 24px;
+  font-style: italic;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #f0f2f5;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+.tc1000-model-sub {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: #e35d6b;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+/* 底部实机黑银拼色收边 */
+.tc1000-bottom-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 36px;
+  display: flex;
+  align-items: stretch;
+  pointer-events: none;
+}
+
+.tc1000-corner-cap {
+  width: 142px;
+  background: linear-gradient(180deg, #cfcec6 0%, #b7b6ae 48%, #98978f 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 252, 0.65);
+
+  &.left {
+    border-right: 1px solid #6b6a64;
+  }
+
+  &.right {
+    border-left: 1px solid #6b6a64;
+  }
+}
+
+.tc1000-center-strip {
+  flex: 1;
+  background: linear-gradient(180deg, #1b1d20 0%, #27292e 45%, #16181b 100%);
+  box-shadow:
+    inset 0 2px 4px rgba(0, 0, 0, 0.7),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.tc1000-clasp {
+  width: 136px;
+  height: 11px;
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(180deg, #d7d6cf 0%, #ecebe4 50%, #bab9b1 100%);
+  border-color: #8c8b84;
+}
+
+.wqx-outer-cover.is-tc1000 .cover-open-hint {
+  bottom: 48px;
 }
 </style>

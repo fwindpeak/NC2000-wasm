@@ -406,9 +406,10 @@ const currentRomName = computed(() => romConfigs[activeRomKey.value]?.name || ro
 const currentRomTag = computed(() => romConfigs[activeRomKey.value]?.tag || activeRomKey.value.toUpperCase().slice(0, 8));
 const activeRomModel = computed(() => parseRomDescriptor(activeRomKey.value).model);
 const isTc800Model = computed(() => activeRomModel.value === 'tc800');
+const isTc1000Model = computed(() => activeRomModel.value === 'tc1000');
 const isRunning = computed(() => hasBootedMain.value && !loadState.active && !showSpinner.value);
 
-watch(isTc800Model, () => {
+watch([isTc800Model, isTc1000Model], () => {
   nextTick(() => {
     measureDeviceBaseSize();
     if (isFitMode.value || autoFitEnabled.value) {
@@ -2492,7 +2493,7 @@ onUnmounted(() => {
                   <select id="rom-select" v-model="currentRom" class="ui-select">
                     <option v-for="(config, key) in romConfigs" :key="key" :value="key">
                       {{ config.name }} · {{ config.isCustom ? '本地已存' : (loadedRomKeys.has(key) ? '已缓存' :
-                      config.sizeLabel) }}
+                        config.sizeLabel) }}
                     </option>
                   </select>
                   <button type="button" class="ui-btn primary shrink-0"
@@ -2951,7 +2952,8 @@ onUnmounted(() => {
         'is-foldable-tabletop': isFoldableTabletop && !isFolded,
       }">
         <div class="zoom-sizer" :style="zoomSizerStyle">
-          <div ref="deviceRef" class="wqx-device" :class="{ 'is-tc800': isTc800Model }" :style="zoomTransformStyle">
+          <div ref="deviceRef" class="wqx-device" :class="{ 'is-tc800': isTc800Model, 'is-tc1000': isTc1000Model }"
+            :style="zoomTransformStyle">
             <div ref="stage3dRef" class="wqx-stage-3d"
               :class="{ 'is-folded': isFolded, 'is-animating': isAnimatingFold }">
               <div ref="clamshellRef" class="wqx-clamshell">
@@ -2967,14 +2969,21 @@ onUnmounted(() => {
                     </button>
 
                     <div class="wqx-lid-inner">
-                      <!-- 内屏框（NC 系列为哑光银灰拉丝，TC800 为米黄细条纹亚克力边框 + 红色文曲星 + 侧栏丝印 + 1~0 编号 + TC800 铭标） -->
-                      <div class="wqx-lens" :class="{ 'tc800-lens': isTc800Model }">
+                      <!-- 内屏框（NC 系列哑光银灰拉丝，TC800 米黄条纹，TC1000S 黑炭银边纯音王） -->
+                      <div class="wqx-lens" :class="{ 'tc800-lens': isTc800Model, 'tc1000-lens': isTc1000Model }">
                         <div v-if="isTc800Model" class="tc800-bezel-top" aria-hidden="true">
                           <span class="tc800-brand-cn">文曲星</span>
-                          <span class="tc800-brand-url">www.ggv.com.cn</span>
+                          <!-- <span class="tc800-brand-url">www.ggv.com.cn</span> -->
+                        </div>
+                        <div v-else-if="isTc1000Model" class="tc1000-bezel-top" aria-hidden="true">
+                          <div class="tc1000-brand-left">
+                            <span class="tc1000-brand-cn">文曲星</span>
+                            <span class="tc1000-brand-model">TC1000S</span>
+                          </div>
+                          <span class="tc1000-brand-voice">全真人发音</span>
                         </div>
 
-                        <div class="tc800-bezel-mid">
+                        <div class="tc800-bezel-mid" :class="{ 'tc1000-bezel-mid': isTc1000Model }">
                           <div v-if="isTc800Model" class="tc800-side-labels" aria-hidden="true">
                             <span>同反义</span>
                             <span>相关</span>
@@ -3044,6 +3053,13 @@ onUnmounted(() => {
                               </div>
                             </div>
                           </div>
+
+                          <div v-if="isTc1000Model" class="tc1000-side-labels" aria-hidden="true">
+                            <div class="tc1000-side-row"><span>同反义</span><strong>F1</strong></div>
+                            <div class="tc1000-side-row"><span>相关字</span><strong>F2</strong></div>
+                            <div class="tc1000-side-row"><span>辨析</span><strong>F3</strong></div>
+                            <div class="tc1000-side-row"><span>例句</span><strong>F4</strong></div>
+                          </div>
                         </div>
 
                         <div v-if="isTc800Model" class="tc800-bezel-bottom" aria-hidden="true">
@@ -3055,14 +3071,65 @@ onUnmounted(() => {
                             <span class="tc-red">TC</span><span class="tc-silver">800</span>
                           </div>
                         </div>
+                        <div v-else-if="isTc1000Model" class="tc1000-bezel-bottom" aria-hidden="true">
+                          <div class="tc1000-screen-nums">
+                            <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9]" :key="n" class="tc1000-num-dot">{{ n
+                            }}</span>
+                          </div>
+                          <div class="tc1000-bezel-banner">
+                            <div class="tc1000-cambridge-group">
+                              <span class="tc1000-builtin-txt">完整内置</span>
+                              <div class="tc1000-cambridge-sticker">
+                                <svg class="cambridge-book-svg" viewBox="0 0 46 34" width="44" height="32" fill="none"
+                                  xmlns="http://www.w3.org/2000/svg">
+                                  <polygon points="4,12 24,5 42,14 22,22" fill="#e53935" stroke="#ffffff"
+                                    stroke-width="1" />
+                                  <polygon points="4,12 22,22 22,29 4,19" fill="#f8fafc" stroke="#cbd5e1"
+                                    stroke-width="0.8" />
+                                  <polygon points="22,22 42,14 42,21 22,29" fill="#16a34a" stroke="#15803d"
+                                    stroke-width="0.8" />
+                                  <line x1="7" y1="15.5" x2="20" y2="23" stroke="#94a3b8" stroke-width="0.8" />
+                                  <line x1="7" y1="17.8" x2="20" y2="25.3" stroke="#94a3b8" stroke-width="0.8" />
+                                </svg>
+                                <div class="cambridge-text-col">
+                                  <span class="cambridge-title">剑桥</span>
+                                  <span class="cambridge-sub">国际英语辞典</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div class="tc1000-bezel-chunyw">
+                              <span class="bezel-chuny-line"></span>
+                              <span class="bezel-chuny-char">纯</span>
+                              <svg class="bezel-chuny-yin" viewBox="0 0 46 46" width="38" height="38" fill="none"
+                                xmlns="http://www.w3.org/2000/svg">
+                                <circle cx="23" cy="25" r="17.5" stroke="#d95360" stroke-width="2" />
+                                <circle cx="23" cy="25" r="12.5" stroke="#e46b77" stroke-width="1.3" opacity="0.75" />
+                                <path d="M15.5 10 C19 7 27 7 30.5 10" stroke="#e46b77" stroke-width="2"
+                                  stroke-linecap="round" />
+                                <path d="M18.5 6 C20.8 4.5 25.2 4.5 27.5 6" stroke="#d95360" stroke-width="1.6"
+                                  stroke-linecap="round" />
+                                <text x="23" y="31" text-anchor="middle" fill="#e86f7b" font-size="18" font-weight="700"
+                                  font-family="'Songti SC', 'STSong', 'SimSun', serif">音</text>
+                              </svg>
+                              <span class="bezel-chuny-char">王</span>
+                              <span class="bezel-chuny-line"></span>
+                            </div>
+                          </div>
+                        </div>
                         <div v-else class="screen_num" aria-hidden="true">
                           <span v-for="n in [1, 2, 3, 4, 5, 6, 7, 8, 9]" :key="n">{{ n }}</span>
                         </div>
                       </div>
 
-                      <!-- 上盖底部银色硬件按键区（仅 NC 系列；TC800 将开/关与 F1~F4 集成在下机身顶排） -->
-                      <VirtualKeyboard v-if="!isTc800Model" :wasmInstance="wasmInstance" :model="activeRomModel"
-                        section="lid" />
+                      <!-- TC1000S 上翻盖底沿域名条 -->
+                      <div v-if="isTc1000Model" class="tc1000-lid-url-bar" aria-hidden="true">
+                        <!-- <span>www.ggv.com.cn</span> -->
+                      </div>
+
+                      <!-- 上盖底部银色硬件按键区（仅 NC 系列；TC800 / TC1000S 将开/关与 F1~F4 集成在下机身） -->
+                      <VirtualKeyboard v-if="!isTc800Model && !isTc1000Model" :wasmInstance="wasmInstance"
+                        :model="activeRomModel" section="lid" />
                     </div>
 
                     <!-- 合盖翻转时的自然内屏环境遮光层 -->
@@ -3078,8 +3145,9 @@ onUnmounted(() => {
 
                   <!-- 上翻盖背面：文曲星闭合状态拉丝银灰 + 香槟金外壳 -->
                   <div class="wqx-lid-back">
-                    <LidOuterCover :model-tag="currentRomTag" :folded="isFolded" :animating="isAnimatingFold"
-                      :open-hint-text="outerCoverHintText" :hide-hint="isFoldableOuter" @open="setFolded(false)" />
+                    <LidOuterCover :model="activeRomModel" :model-tag="currentRomTag" :folded="isFolded"
+                      :animating="isAnimatingFold" :open-hint-text="outerCoverHintText" :hide-hint="isFoldableOuter"
+                      @open="setFolded(false)" />
                   </div>
                 </div>
 
@@ -3097,9 +3165,9 @@ onUnmounted(() => {
                   </span>
                 </div>
 
-                <!-- 下机身：珍珠白外壳（TC800 为金属银灰外壳） + 键盘区 + 底部卡扣槽 -->
+                <!-- 下机身：珍珠白外壳（TC800 银灰 / TC1000S 炭黑金属） + 键盘区 + 底部卡扣槽 -->
                 <div class="wqx-deck">
-                  <div v-if="!isTc800Model" class="deck-speaker-panel" aria-hidden="true">
+                  <div v-if="!isTc800Model && !isTc1000Model" class="deck-speaker-panel" aria-hidden="true">
                     <div class="speaker-matrix">
                       <span v-for="dot in 108" :key="dot" class="speaker-hole"></span>
                     </div>
@@ -5444,6 +5512,397 @@ canvas.emscripten {
     height: 14px;
     background: linear-gradient(180deg, #8b919c 0%, #bcc2ca 50%, #dde1e7 100%);
     border-color: #767d88;
+  }
+}
+
+/* ==================== TC1000S 实机炭黑银边纯音王机身外观 ==================== */
+.wqx-device.is-tc1000 {
+  /* 972px 画布 + 26px 玻璃留白边框 + 6px 间距 + 72px 右侧 F1-F4 丝印栏 + 26px 屏框内距 + 24px 银边外框 = 1126px */
+  width: 1126px;
+
+  .wqx-lid {
+    position: relative;
+    background: linear-gradient(180deg, #2b2d31 0%, #1d1f23 55%, #16181b 100%);
+    border-color: #121417;
+    border-radius: 12px 12px 4px 4px;
+    padding: 6px 10px 4px;
+    box-shadow:
+      inset 0 2px 2px rgba(255, 255, 255, 0.16),
+      inset 0 -2px 5px rgba(0, 0, 0, 0.65),
+      0 18px 34px rgba(14, 16, 20, 0.32);
+
+    /* 左右实机标志性拉丝银色金属包边导轨 */
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      top: 10px;
+      bottom: 4px;
+      width: 10px;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    &::before {
+      left: 0;
+      border-radius: 4px 0 0 4px;
+      background: linear-gradient(90deg, #a4a49e 0%, #ebeae3 45%, #d6d5ce 78%, #6d6d68 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    }
+
+    &::after {
+      right: 0;
+      border-radius: 0 4px 4px 0;
+      background: linear-gradient(90deg, #6d6d68 0%, #d6d5ce 22%, #ebeae3 55%, #a4a49e 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    }
+  }
+
+  .wqx-lid-edge-left,
+  .wqx-lid-edge-right {
+    background: linear-gradient(180deg, #b5b4ad 0%, #e5e4dc 48%, #9a9992 100%);
+  }
+
+  .wqx-lid-edge-top {
+    background: linear-gradient(90deg, #2c2e32 0%, #3d4046 50%, #2c2e32 100%);
+  }
+
+  .lid-latch {
+    width: 68px;
+    height: 14px;
+    background: linear-gradient(180deg, #eef0f2 0%, #d6d8dc 52%, #a6a9b0 100%);
+    border-color: #6b6f77;
+    border-radius: 5px;
+    padding: 2px 6px;
+
+    .lid-latch-hook {
+      height: 5px;
+      background: linear-gradient(180deg, #ffffff 0%, #d8dadf 100%);
+    }
+
+    .lid-latch-cavity {
+      display: none;
+    }
+  }
+
+  .wqx-lid-inner {
+    border-radius: 8px 8px 3px 3px;
+    border: 1px solid #3c3f46;
+    background: #1c1e22;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      0 1px 2px rgba(0, 0, 0, 0.5);
+  }
+
+  .tc1000-lens {
+    padding: 10px 10px 8px 16px;
+    border-bottom: 1px solid #3c3f45;
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 24%),
+      linear-gradient(180deg, #2d2f34 0%, #222428 56%, #1b1d21 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      inset 0 -2px 4px rgba(0, 0, 0, 0.45);
+  }
+
+  .tc1000-bezel-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 2px 76px 8px 8px;
+  }
+
+  .tc1000-brand-left {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 14px;
+  }
+
+  .tc1000-brand-cn {
+    font-family: 'Xingkai SC', 'STXingkai', 'Kaiti SC', 'STKaiti', 'KaiTi', serif;
+    font-size: 32px;
+    font-weight: 800;
+    color: #f3f4f6;
+    letter-spacing: 0.06em;
+    line-height: 1;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.72);
+  }
+
+  .tc1000-brand-model {
+    font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+    font-size: 21px;
+    font-style: italic;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    color: #e6e8ec;
+    line-height: 1;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  }
+
+  .tc1000-brand-voice {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.2em;
+    color: #e2e4e8;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+  }
+
+  .tc1000-bezel-mid {
+    display: flex;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .lcd-cavity {
+    flex: 0 0 auto;
+    border: 1px solid #484b52;
+    border-radius: 3px;
+    box-shadow:
+      0 0 0 1px #101215,
+      inset 0 2px 5px rgba(14, 18, 16, 0.25);
+  }
+
+  .tc1000-side-labels {
+    width: 72px;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 36px;
+    padding: 20px 2px 0 4px;
+  }
+
+  .tc1000-side-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    line-height: 1.1;
+
+    span {
+      font-size: 11px;
+      font-weight: 600;
+      color: #a6abb4;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+
+    strong {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 800;
+      color: #f1f3f6;
+      letter-spacing: 0.02em;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    }
+  }
+
+  .tc1000-bezel-bottom {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 8px;
+  }
+
+  /* 9 颗圆白底深色数字编号，与 LCD 底部 1~9 指示条精确垂直对齐 */
+  .tc1000-screen-nums {
+    padding-left: 222px;
+    display: flex;
+    align-items: center;
+    gap: 58px;
+  }
+
+  .tc1000-num-dot {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: linear-gradient(180deg, #f8fafc 0%, #e2e6ec 100%);
+    color: #1f232a;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.65),
+      inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  }
+
+  /* 屏底横向细纹装饰带 + 剑桥辞典贴纸 + 纯音王红圈标志 */
+  .tc1000-bezel-banner {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 46px 6px 26px;
+    margin-top: 2px;
+    border-radius: 4px;
+    background:
+      repeating-linear-gradient(180deg,
+        rgba(255, 255, 255, 0.07) 0px,
+        rgba(255, 255, 255, 0.07) 1px,
+        transparent 1px,
+        transparent 6px);
+  }
+
+  .tc1000-cambridge-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .tc1000-builtin-txt {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: #e4e7ec;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  }
+
+  .tc1000-cambridge-sticker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 3px 14px 3px 8px;
+    border-radius: 14px;
+    background: linear-gradient(95deg, #f8fafc 0%, #e0f2fe 36%, #fbcfe8 72%, #f472b6 100%);
+    border: 2px solid #f8fafc;
+    box-shadow:
+      0 2px 6px rgba(0, 0, 0, 0.5),
+      inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+
+  .cambridge-book-svg {
+    flex-shrink: 0;
+    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
+  }
+
+  .cambridge-text-col {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    line-height: 1.1;
+  }
+
+  .cambridge-title {
+    font-size: 15px;
+    font-weight: 900;
+    letter-spacing: 0.18em;
+    color: #1d4ed8;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+
+  .cambridge-sub {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: #831843;
+  }
+
+  .tc1000-bezel-chunyw {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .bezel-chuny-line {
+    width: 44px;
+    height: 1.8px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, rgba(226, 228, 234, 0.25) 0%, #dfe2e8 50%, rgba(226, 228, 234, 0.25) 100%);
+  }
+
+  .bezel-chuny-char {
+    font-family: 'Xingkai SC', 'STXingkai', 'Kaiti SC', 'STKaiti', 'KaiTi', serif;
+    font-size: 24px;
+    font-weight: 700;
+    color: #e4e7ec;
+    line-height: 1;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  }
+
+  .bezel-chuny-yin {
+    margin: -4px -2px;
+    filter: drop-shadow(0 0 5px rgba(220, 82, 96, 0.3));
+  }
+
+  .tc1000-lid-url-bar {
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(180deg, #25272b 0%, #1c1e22 55%, #15171a 100%);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    font-family: var(--font-mono);
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #eef0f3;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+  }
+
+  /* 左右银色金属圆柱转轴 + 炭黑中央衔接桥 */
+  .hinge-spine-plate {
+    background: linear-gradient(180deg, #1b1d21 0%, #2c2f35 45%, #23252a 75%, #16181b 100%);
+    border-color: #101215;
+  }
+
+  .hinge-cap {
+    background: linear-gradient(180deg, #1f2125 0%, #34373e 50%, #181a1e 100%);
+    border-color: #121417;
+  }
+
+  .hinge-knuckle {
+    background: linear-gradient(180deg, #989892 0%, #e5e4dc 28%, #f8f7f2 52%, #c2c1b9 78%, #83837d 100%);
+    border-color: #6b6b66;
+  }
+
+  .hinge-bridge {
+    height: 22px;
+    margin: 0 8px;
+    border-radius: 6px;
+    background: linear-gradient(180deg, #232529 0%, #383b41 36%, #2b2d32 68%, #181a1d 100%);
+    border: 1px solid #121417;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+
+  /* 哑光深炭灰磨砂下机身 */
+  .wqx-deck {
+    background:
+      radial-gradient(circle at 50% 18%, rgba(255, 255, 255, 0.06) 0%, transparent 62%),
+      linear-gradient(180deg, #4b4b4e 0%, #3f3f42 46%, #343437 86%, #2a2a2d 100%);
+    border-color: #1e1e21;
+    border-radius: 6px 6px 18px 18px;
+    padding: 8px 10px 0;
+    box-shadow:
+      inset 0 2px 2px rgba(255, 255, 255, 0.14),
+      inset 0 -6px 12px rgba(0, 0, 0, 0.48),
+      0 22px 42px rgba(12, 14, 18, 0.34),
+      0 6px 14px rgba(12, 14, 18, 0.22);
+  }
+
+  .deck-bottom-chin {
+    height: 30px;
+    margin: 2px -10px 0;
+    background: linear-gradient(180deg, rgba(46, 46, 50, 0) 0%, rgba(36, 36, 40, 0.85) 68%, #242428 100%);
+    border-top-color: rgba(255, 255, 255, 0.08);
+    border-radius: 0 0 16px 16px;
+  }
+
+  .deck-latch-slot {
+    width: 72px;
+    height: 13px;
+    background: linear-gradient(180deg, #1b1c1f 0%, #34363c 55%, #4a4d54 100%);
+    border-color: #141518;
+    box-shadow:
+      inset 0 1px 2px rgba(0, 0, 0, 0.8),
+      0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+
+  .deck-latch-recess {
+    background: linear-gradient(180deg, #d7d6cf 0%, #f1f0ea 55%, #b5b4ad 100%);
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.85);
   }
 }
 
