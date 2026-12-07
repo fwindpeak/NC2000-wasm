@@ -1,6 +1,6 @@
 # NC2000-wasm
 
-在浏览器中运行文曲星 NC2000 / NC2600 / NC1020 模拟器（WebAssembly 版）。
+在浏览器中运行文曲星全代际模拟器（WebAssembly 版），支持 **PC1000 / NC1020 / NC2000 / NC2600C / NC3000 / TC800 / TC1000** 等经典机型。
 
 本项目基于原版 SDL2 模拟器 [wangyu-/NC2000](https://github.com/wangyu-/NC2000)，使用 Emscripten 将核心 C++ 模拟器编译为 WebAssembly，并搭配 Vue 3 + TypeScript + Vite 前端实现开箱即用的网页端体验。
 
@@ -27,13 +27,13 @@
 ## 功能特性
 
 - **开箱即用**：无需安装任何本地环境，打开浏览器即可体验文曲星经典系统与软件，支持 PWA 离线安装与 IndexedDB 即时存档持久化。
-- **拟物机身与 3D 翻盖交互**：1:1 还原经典文曲星翻盖造型，支持流畅的 3D 合盖/开盖动效，点击卡扣或机身外壳即可交互。
+- **拟物机身与 3D 翻盖交互**：1:1 还原经典文曲星翻盖造型，提供 NC2000 / NC3000 / **TC800** / **TC1000（TC1000S 纯音王）** 专属外壳、外盖与实体键位布局，支持流畅的 3D 合盖/开盖动效，点击卡扣或机身外壳即可交互。
 - **移动端与折叠屏自适应**：
   - 针对手机小屏精简顶部控制栏与触控键盘体验。
   - 自动识别折叠屏手机（支持 **iPhone Duo** 外屏 `1398×2034` / 内屏 `1878×2670`、Galaxy Z Fold、Pixel Fold、Mate X 等机型及 W3C Device Posture / Viewport Segments API）：**外屏自动展示合盖折叠态，展开内屏自动切换为上屏 LCD + 下屏键盘的上下屏布局**（并在物理折痕分屏下自动对齐转轴）。
-- **多 ROM 切换与自定义上传**：
-  - 内置 PC1000 / NC1020 / NC2000 / NC2600C / 非常 4.2 / NC3000 等多代际典型 ROM，按需下载并支持热切换。
-  - 支持通过侧边栏选择或直接拖拽本地 `.nor`、`.nand`、`.nand0`、`.rom` 文件加载自定义 ROM。
+- **多机型 ROM 切换与自定义上传**：
+  - 内置 **PC1000 / NC1020 / NC2000 / NC2600C / 非常 4.2 / NC3000 / TC800（内核 1.6 · 16 灰阶）/ TC1000（纯音王）** 等全代际典型 ROM，按需下载并支持热切换。
+  - 支持通过侧边栏选择或直接拖拽本地 `.nor`、`.nand`、`.nand0`、`.rom`、`.page12` 及 `.lavadevice` 文件加载自定义 ROM（TC1000 支持缺省 `.nand0` 自动合成）。
 - **可视化文件传输（浏览器 ↔ 文曲星）**：
   - 侧边栏内置**文曲星文件传输**面板，图形化封装了 `put`、`putx`、`get`、`create_folder`、`file_manager` 命令。
   - **发送到文曲星 (`put` / `putx`)**：点击或拖拽本地文件即可直接传入文曲星当前目录；对 `.bin` 自动支持解密、对 `.txt` 自动支持添加文曲星文件头。
@@ -71,7 +71,7 @@
 ### 2. 切换或上传自定义 ROM
 
 1. 打开左侧抽屉，在 **ROM 选择** 下拉框中切换内置 ROM 并点击 **应用**，模拟器会自动热切换到目标 ROM。
-2. 如需运行自己的 ROM，在 **上传自定义 ROM** 区域选择（或直接将文件拖拽到页面任意位置）配齐对应的 `.nor`、`.nand`、`.nand0` 三个文件，点击加载即可。
+2. 如需运行自己的 ROM，在 **上传自定义 ROM** 区域选择目标机型并配齐对应文件（或直接将文件拖拽到页面任意位置，支持 `.nor`、`.nand`、`.nand0`、`.rom`、`.page12` 以及 TC800 `.lavadevice` 打包文件），点击加载即可。
 
 ### 3. 浏览器与文曲星互传文件
 
@@ -104,6 +104,7 @@
 | `sync_time` | 将文曲星时间与当前系统时间同步 | `sync_time` |
 | `warm_reset` / `cold_reset` | 热复位 / 冷复位 | `warm_reset` |
 | `load_nc2000 <rom前缀>` | 热切换 NC2000/2600 ROM | `load_nc2000 roms/fc42` |
+| `load_nc3000` / `load_tc800` / `load_tc1000` | 热切换 NC3000 / TC800 / TC1000 ROM | `load_tc1000 roms/tc1000` |
 | `beeper_volume <数值>` | 调整蜂鸣器音量 | `beeper_volume 0.5` |
 | `speaker_volume <数值>` | 调整发音/扬声器音量 | `speaker_volume 1.0` |
 
@@ -119,18 +120,21 @@ NC2000-wasm/
 │   └── deploy-pages.yml      # GitHub Actions 自动编译 WASM + 构建前端 + 部署 Pages
 ├── build.sh                  # Emscripten 编译脚本（输出到 web/src/generated/）
 ├── CMakeLists.txt            # CMake 构建配置（同时兼容原生 SDL2 与 Emscripten）
-├── *.cpp / *.h / dsp_new/    # 上游 NC2000 核心模拟器源码
+├── *.cpp / *.h / dsp_new/    # 上游 NC2000 / NC3000 / TC1000 核心模拟器源码
+├── tc800/                    # TC800（16 灰阶）独立模拟器核心与桥接层
 └── web/                      # Vue 3 + TypeScript + Vite 前端工程
     ├── public/
     │   ├── resource/         # LCD 液晶格栅与侧边图标素材
-    │   └── roms/             # 内置 ROM 文件
+    │   └── roms/             # 内置 ROM 文件（PC1000/NC1020/NC2000/NC2600C/NC3000/TC800/TC1000）
     ├── src/
     │   ├── App.vue           # 主界面、抽屉控制、命令终端与键盘事件隔离
     │   ├── components/
     │   │   ├── FileTransfer.vue    # 可视化文件传输（put / putx / get / mkdir）
     │   │   ├── FileManager.vue     # Emscripten VFS 虚拟文件浏览器
+    │   │   ├── LidOuterCover.vue   # 多机型 3D 翻盖外盖组件（含 TC800 / TC1000 专属外观）
     │   │   ├── RomUploader.vue     # 自定义 ROM 选择与拖拽上传
-    │   │   └── VirtualKeyboard.vue # 文曲星虚拟键盘
+    │   │   ├── SaveManager.vue     # IndexedDB 多槽位即时存档管理
+    │   │   └── VirtualKeyboard.vue # 多机型文曲星实体布局虚拟键盘
     │   └── generated/        # ./build.sh 生成的 wqxsim.js & wqxsim.wasm（已 gitignore）
     └── dist/                 # Vite 生产构建产物（已 gitignore）
 ```
