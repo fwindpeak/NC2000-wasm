@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.15)
-project(wqxsim LANGUAGES CXX)
+project(wqxsim LANGUAGES C CXX)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 
 set(CMAKE_CXX_FLAGS "-O3 -g3 -pthread -DHANDYPSP -Wno-deprecated-declarations")
@@ -21,6 +22,8 @@ set(WQXSIM_SOURCES
     ram.cpp
     dsp_new/dsp_core.cpp
     dsp_new/dsp_cmd.cpp
+    spce061a/spce061a_core.c
+    spce061a/spce061a.cpp
     sound.cpp
     cmd.cpp
     misc/udp_server.cpp

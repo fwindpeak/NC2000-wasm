@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <set>
 #include "iv_uart.h"
+#include "spce061a/spce061a.h"
 #include "state.h"
 #include <sys/types.h>
 using namespace std;
@@ -302,6 +303,7 @@ uint8_t read_3a_inner(){
             printf("uart read but clock not enabled\n");
             return 0xff;
         }*/
+        if(spce061a_uart_is_active()) return spce061a_uart_read();
         return read_one_byte();
     } else if(bk==1){
         return BSR;
@@ -336,6 +338,10 @@ void write_3a(uint8_t value){
             printf("uart write but clock not enabled\n");
             return ;
         }*/
+        if(spce061a_uart_is_active()){
+            spce061a_uart_write(value);
+            return;
+        }
         write_one_byte(value);
     }else if(bk==1){
         BSR=value;
@@ -365,9 +371,9 @@ uint8_t read_3b_inner(){
         //bne wait_empty_err
 
         uint8_t ret=0;
-        if(is_write_ready()) ret|=0x60;
+        if(spce061a_uart_is_active() || is_write_ready()) ret|=0x60;
         if(nc2k_states.TMR&0x20 /*&& IVR&0x04*/){ //uart enabled
-            if(is_read_ready()) ret|=0x01;
+            if(spce061a_uart_is_active() ? spce061a_uart_can_read() : is_read_ready()) ret|=0x01;
         }
         return ret;
     }else if(bk==1){
@@ -421,7 +427,7 @@ uint8_t read_3c_inner(){
         }
         MCR&=0xef;
         if(TMR&0x20 /*&& IVR&0x04*/){ //uart enabled
-            if(is_read_ready()){
+            if(spce061a_uart_is_active() ? spce061a_uart_can_read() : is_read_ready()){
                 MCR|=0x10;
             }
         }
@@ -456,12 +462,14 @@ void write_3c(uint8_t value){
         if((TMR^value)&0x20){
             if(uart_log_level>=1) printf("uart enable/disable change\n");
             clear_read_buffer("uart enable/disable change");
+            if(spce061a_uart_is_active()) spce061a_uart_clear_rx();
         }
         TMR=value;
         if(value &0x20){
             //UART enable
         }else{
             clear_read_buffer("uart disable");
+            if(spce061a_uart_is_active()) spce061a_uart_clear_rx();
             //UART disable
         }
     } else if(bk==3){
@@ -515,6 +523,7 @@ void write_3d(uint8_t value){
     else if(bk==1){
         if(value & 0x10){
             if(uart_log_level>=1) printf("RFRST\n");
+            if(spce061a_uart_is_active()) spce061a_uart_clear_rx();
             //clear_read_buffer("RFRST");
             //TODO RFRST
         }

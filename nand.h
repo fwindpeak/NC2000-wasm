@@ -14,3 +14,6 @@ void write_nand0_file(string file="");
 void write_nand_file(string file="");
 
 void clear_nand_status();
+
+const uint8_t* nand_get_raw_data();
+size_t nand_get_raw_size();

@@ -5,6 +5,7 @@
 #include "state.h"
 #include "ram.h"
 #include "dsp_new/dsp_cmd.h"
+#include "spce061a/spce061a.h"
 #include "mem.h"
 #include <cassert>
 #include "CC800IOName.h"
@@ -196,9 +197,14 @@ void io_v2_write(int address, int value) {
             /* port 6 drives the NC3000's other four keyboard column lines */
             return Write1EPort6(address, value);
         }
+        if(address==0x0e || address==0x16 || address==0x17){
+            ioReg[address] = value;
+            spce061a_update_pins();
+            return;
+        }
     }
 
-    if(nc2000mode||nc3000mode||tc1000mode){
+    if(nc2000mode){
         if(false){
             if(address==0x32) {
                 printf("<w %02x>",value);

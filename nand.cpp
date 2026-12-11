@@ -12,6 +12,14 @@ static uint8_t* ram_io = nc2k_states.ram_io;
 static char nand[65536*2][528];
 char * nand_magic= &nand[0][0]+0x210;
 
+const uint8_t* nand_get_raw_data() {
+    return reinterpret_cast<const uint8_t*>(&nand[0][0]);
+}
+
+size_t nand_get_raw_size() {
+    return static_cast<size_t>(num_nand_pages) * 528u;
+}
+
 static uint8_t tc1000_parity8(uint8_t x){
     x ^= x >> 4;
     x ^= x >> 2;

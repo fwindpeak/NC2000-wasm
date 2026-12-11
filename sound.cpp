@@ -48,6 +48,8 @@ dsp
 
 static deque<signed short> sound_stream_dsp_host;
 static deque<signed short> sound_stream_tc800_host;
+static deque<signed short> sound_stream_spce061a_host;
+static float g_spce_last = 0.0f;
 static double g_tc800_phase = 0.0;
 static float g_tc800_s0 = 0.0f;
 static float g_tc800_s1 = 0.0f;
@@ -176,11 +178,26 @@ void sound_push_tc800_samples(const int16_t* samples_48k, int count) {
     if (g_audio_device) SDL_UnlockAudioDevice(g_audio_device);
 }
 
+void sound_push_spce061a_samples(const int16_t* samples_44k, int count) {
+    if (count <= 0) return;
+    if (g_audio_device) SDL_LockAudioDevice(g_audio_device);
+    constexpr size_t kSpceMaxQueue = 13230; // ~300ms @ 44.1kHz
+    for (int i = 0; i < count; ++i) {
+        if (sound_stream_spce061a_host.size() >= kSpceMaxQueue) {
+            sound_stream_spce061a_host.pop_front();
+        }
+        sound_stream_spce061a_host.push_back(samples_44k[i]);
+    }
+    if (g_audio_device) SDL_UnlockAudioDevice(g_audio_device);
+}
+
 void sound_clear_queues() {
     if (g_audio_device) SDL_LockAudioDevice(g_audio_device);
     sound_stream_beeper.clear();
     sound_stream_dsp_host.clear();
     sound_stream_tc800_host.clear();
+    sound_stream_spce061a_host.clear();
+    g_spce_last = 0.0f;
     g_dsp_phase = 0.0;
     g_dsp_s0 = 0.0f;
     g_dsp_s1 = 0.0f;
@@ -296,8 +313,21 @@ static void audio_mix_cb(void* userdata, Uint8* stream, int len_bytes) {
             }
         }
 
-        // 3) Mix and clamp (you can add per-stream gains here if needed)
-        int mixed = (int)(beeper_sample * beeper_volume + dsp_f * speaker_volume);
+        // 3) SPCE061A speech co-processor @ output rate (44100 Hz)
+        float spce_f = 0.0f;
+        if (!sound_stream_spce061a_host.empty()) {
+            g_spce_last = (float)sound_stream_spce061a_host.front();
+            sound_stream_spce061a_host.pop_front();
+            spce_f = g_spce_last;
+        } else if (std::fabs(g_spce_last) >= 1.0f) {
+            g_spce_last *= 0.92f;
+            spce_f = g_spce_last;
+        } else {
+            g_spce_last = 0.0f;
+        }
+
+        // 4) Mix and clamp (you can add per-stream gains here if needed)
+        int mixed = (int)(beeper_sample * beeper_volume + (dsp_f + spce_f) * speaker_volume);
         out[i] = clamp_s16(mixed);
     }
 

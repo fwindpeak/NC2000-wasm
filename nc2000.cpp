@@ -13,6 +13,7 @@
 #include <deque>
 #include "sound.h"
 #include "dsp_new/dsp_cmd.h"
+#include "spce061a/spce061a.h"
 #include "compare/c6502.h"
 #include "console.h"
 #include "iv_uart.h"
@@ -81,6 +82,7 @@ void load_state(){
 
 void LoadNC2k(){
 	sound_clear_queues();
+	spce061a_shutdown();
 	nc2k_states.zero_init();
 	init_keyitems();
 	if(tc800mode){
@@ -119,6 +121,10 @@ void LoadNC2k(){
 	}
 
 	super_switch();
+
+	if(nc3000mode||tc1000mode){
+		spce061a_init();
+	}
 
 	if(enable_load_state&&reset_after_load_state){
 		void set_warm_reset_flag();
@@ -323,6 +329,9 @@ void nc2k_cold_reset(){
 
     nc2k_states.reset();
     dsp_hw_reset();
+    if(nc3000mode||tc1000mode){
+        spce061a_reset();
+    }
     nc2k_reset_comm();
     super_switch();
     cpu->reset();//must be called after super_switch is done

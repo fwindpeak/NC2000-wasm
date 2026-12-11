@@ -11,6 +11,7 @@
 #include "iv_uart.h"
 #include "sound.h"
 #include "dsp_new/dsp_cmd.h"
+#include "spce061a/spce061a.h"
 #include "rtc.h"
 #include "timer_ab.h"
 
@@ -357,4 +358,7 @@ void cpu_run3(){
 		}
 	}
 	dsp_step(last_cycles, cycles);
+	if(nc3000mode||tc1000mode){
+		spce061a_step(cycles);
+	}
 }

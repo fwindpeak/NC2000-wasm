@@ -7,6 +7,9 @@ cd "$SCRIPT_DIR"
 OUT_DIR="${OUT_DIR:-web/src/generated}"
 mkdir -p "$OUT_DIR"
 
+echo "Building SPCE061A C11 core object ..."
+emcc -std=c11 -O3 -I. -Wno-deprecated-declarations -c spce061a/spce061a_core.c -o "${OUT_DIR}/spce061a_core.o"
+
 echo "Building WASM module with ES6 export -> ${OUT_DIR}/wqxsim.js ..."
 em++ \
     main.cpp \
@@ -21,6 +24,8 @@ em++ \
     ram.cpp \
     dsp_new/dsp_core.cpp \
     dsp_new/dsp_cmd.cpp \
+    spce061a/spce061a.cpp \
+    "${OUT_DIR}/spce061a_core.o" \
     sound.cpp \
     cmd.cpp \
     misc/udp_server.cpp \
